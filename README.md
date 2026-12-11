@@ -38,7 +38,8 @@ Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/bui
 ## シロ（Muse）入力用API
 
 チャットでレシート写真を送り、シロが読み取って家計簿に入力するための入口。
-既存データの変更・削除はせず、新規取引の追加のみを行う。
+既存データの変更・削除は原則せず、新規取引の追加が中心。
+例外は税率の後付け（PATCH）と、合計金額が同じ場合の明細差し替え（PUT）のみ。
 分析のための読み取りもできる（いずれも読み取り専用）。
 
 - `GET /api/shiro/accounts` — 既存の科目名・支払方法名の一覧（読み取り専用）
@@ -61,6 +62,15 @@ Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/bui
   `{ "transaction_id": "...", "tax_rate": 8 }` を受け、該当取引の
   借方明細（debit_amount > 0）の `tax_rate` のみ更新する。
   金額・科目・日付等は変更できない。
+- `PUT /api/shiro/entries` — 入力済み取引の明細を差し替える（入力し直し用）。
+  `{ "transaction_id": "...", "payment_method": "美奈PayPay"（任意）,
+  "lines": [{ "account": "おやつ代", "amount": 470, "memo": "任意",
+  "tax_rate": 8 }] }` を受け、該当取引の仕訳明細を新しい借方明細＋
+  貸方（支払方法科目）で置き換える。新しい明細の合計金額が元の取引合計と
+  一致する場合のみ許可し、不一致は 400 で何も変更しない。
+  日付・摘要は変更できない。`payment_method` 省略時は元の貸方科目を
+  引き継ぐ。置き換えは既存明細の削除→新規明細の挿入で、挿入に
+  失敗したら元の明細を復元するよう試みる（結果は `restored` で返す）。
 
 認証はヘッダー `x-shiro-secret` と環境変数 `SHIRO_API_SECRET` の照合。
 必須の環境変数は `SHIRO_API_SECRET` と `SUPABASE_SERVICE_ROLE_KEY` のみ
