@@ -34,3 +34,25 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+
+## シロ（Muse）入力用API
+
+チャットでレシート写真を送り、シロが読み取って家計簿に入力するための入口。
+既存データの変更・削除はせず、新規取引の追加のみを行う。
+
+- `GET /api/shiro/accounts` — 既存の科目名・支払方法名の一覧（読み取り専用）
+- `POST /api/shiro/entries` — 支出を1件登録。仕訳はレシート入力と同じ形
+  （借方: 明細の科目 / 貸方: 支払方法に紐づく科目）。
+  科目名・支払方法名が既存にない場合は自動作成せず 400 エラー
+  （科目を増やすのは設定画面から）。
+
+認証はヘッダー `x-shiro-secret` と環境変数 `SHIRO_API_SECRET` の照合。
+必要な環境変数は `.env.example` を参照（すべてサーバー側のみ、
+`NEXT_PUBLIC_` は付けない）。`SHIRO_API_SECRET` が未設定の間は無効（503）。
+
+```bash
+curl -X POST https://<デプロイ先>/api/shiro/entries \
+  -H 'Content-Type: application/json' \
+  -H 'x-shiro-secret: <SHIRO_API_SECRET>' \
+  -d '{"date":"2026-12-12","description":"業務スーパー洲本店","payment_method":"現金","lines":[{"account":"食費","amount":3240}]}'
+```
