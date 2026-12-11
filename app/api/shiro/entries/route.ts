@@ -14,7 +14,7 @@ import { authorizeShiro, dbError, fetchMaster, isErrorResponse } from '@/lib/shi
  *   "memo": "レシートから入力",          // 任意
  *   "payment_method": "現金",            // 必須 payment_methods.name と完全一致
  *   "lines": [                          // 必須 借方明細（1行以上）
- *     { "account": "食費", "amount": 3240, "memo": "任意" }
+ *     { "account": "食費", "amount": 3240, "memo": "任意", "tax_rate": 8 }
  *   ]
  * }
  *
@@ -26,7 +26,15 @@ import { authorizeShiro, dbError, fetchMaster, isErrorResponse } from '@/lib/shi
  * （科目を増やすのは設定画面から本人が行う）。既存データの変更・削除は行わない。
  */
 
-type LineInput = { account?: unknown; amount?: unknown; memo?: unknown }
+type LineInput = { account?: unknown; amount?: unknown; memo?: unknown; tax_rate?: unknown; tax_included?: unknown }
+
+const TAX_RATES = [0, 8, 10] as const
+type TaxRate = (typeof TAX_RATES)[number]
+
+function parseTaxRate(value: unknown): TaxRate | null | undefined {
+  if (value === undefined || value === null) return null
+  return (TAX_RATES as readonly unknown[]).includes(value) ? (value as TaxRate) : undefined
+}
 
 function badRequest(message: string, extra?: Record<string, unknown>) {
   return NextResponse.json({ error: message, ...extra }, { status: 400 })
@@ -59,7 +67,7 @@ export async function POST(req: NextRequest) {
   if (!paymentMethodName) return badRequest('payment_method は必須です')
   if (lines.length === 0) return badRequest('lines は1行以上必要です')
 
-  const parsedLines: { account: string; amount: number; memo: string | null }[] = []
+  const parsedLines: { account: string; amount: number; memo: string | null; tax_rate: TaxRate | null; tax_included: boolean | null }[] = []
   for (const line of lines) {
     const account = typeof line.account === 'string' ? line.account.trim() : ''
     const amount = typeof line.amount === 'number' ? line.amount : NaN
@@ -67,10 +75,21 @@ export async function POST(req: NextRequest) {
     if (!Number.isInteger(amount) || amount <= 0) {
       return badRequest('lines[].amount は正の整数（円）で指定してください')
     }
+    const taxRate = parseTaxRate(line.tax_rate)
+    if (taxRate === undefined) {
+      return badRequest('lines[].tax_rate は 0 / 8 / 10 のいずれかで指定してください')
+    }
+    if (line.tax_included !== undefined && typeof line.tax_included !== 'boolean') {
+      return badRequest('lines[].tax_included は true / false で指定してください')
+    }
     parsedLines.push({
       account,
       amount,
       memo: typeof line.memo === 'string' ? line.memo : null,
+      tax_rate: taxRate,
+      // amount は税込金額として受け取るため、税率指定時は既定で税込扱い
+      // （既存レシート入力の保存形: 借方 tax_rate/tax_included、貸方 0/true）
+      tax_included: taxRate === null ? null : (line.tax_included ?? true),
     })
   }
 
@@ -135,12 +154,16 @@ export async function POST(req: NextRequest) {
       debit_amount: line.amount,
       credit_amount: 0,
       memo: line.memo,
+      ...(line.tax_rate === null
+        ? {}
+        : { tax_rate: line.tax_rate, tax_included: line.tax_included }),
     },
     {
       transaction_id: txn.id,
       account_id: pm.account_id,
       debit_amount: 0,
       credit_amount: line.amount,
+      ...(line.tax_rate === null ? {} : { tax_rate: 0, tax_included: true }),
     },
   ])
   const { error: entryError } = await supabase.from('journal_entries').insert(entries)
@@ -161,4 +184,60 @@ export async function POST(req: NextRequest) {
     },
     { status: 201 },
   )
+}
+
+/**
+ * 既存取引の借方明細に税率だけを後付けする。
+ * { "transaction_id": "...", "tax_rate": 8 }
+ * 金額・科目・日付等は変更しない。貸方明細も変更しない。
+ */
+export async function PATCH(req: NextRequest) {
+  const ctx = await authorizeShiro(req)
+  if (isErrorResponse(ctx)) return ctx
+  const { supabase } = ctx
+
+  let body: Record<string, unknown>
+  try {
+    body = (await req.json()) as Record<string, unknown>
+  } catch {
+    return badRequest('JSONとして読み取れませんでした')
+  }
+
+  const transactionId =
+    typeof body.transaction_id === 'string' ? body.transaction_id.trim() : ''
+  if (!transactionId) return badRequest('transaction_id は必須です')
+  const taxRate = parseTaxRate(body.tax_rate)
+  if (taxRate === undefined || taxRate === null) {
+    return badRequest('tax_rate は 0 / 8 / 10 のいずれかで指定してください')
+  }
+
+  const { data: txn, error: txnError } = await supabase
+    .from('transactions')
+    .select('id')
+    .eq('id', transactionId)
+    .maybeSingle()
+  if (txnError) return dbError('取引の取得に失敗しました', txnError)
+  if (!txn) {
+    return NextResponse.json({ error: '取引が見つかりません' }, { status: 404 })
+  }
+
+  const { data: updated, error: updateError } = await supabase
+    .from('journal_entries')
+    .update({ tax_rate: taxRate })
+    .eq('transaction_id', transactionId)
+    .gt('debit_amount', 0)
+    .select('id')
+  if (updateError) return dbError('税率の更新に失敗しました', updateError)
+  if (!updated || updated.length === 0) {
+    return NextResponse.json(
+      { error: '借方明細が見つかりません' },
+      { status: 404 },
+    )
+  }
+
+  return NextResponse.json({
+    transaction_id: transactionId,
+    tax_rate: taxRate,
+    updated_entries: updated.length,
+  })
 }
