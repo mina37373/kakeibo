@@ -33,7 +33,8 @@ import { authorizeShiro, dbError, fetchMaster, isErrorResponse } from '@/lib/shi
  * 科目名・支払方法名が既存にない場合は自動作成せず 400 エラーを返す
  * （科目を増やすのは設定画面から本人が行う）。
  * 既存取引への変更は PATCH（税率の後付け）と PUT（合計金額が同じ場合の
- * 明細差し替え）のみ。それ以外の既存データの変更・削除は行わない。
+ * 明細差し替え）、および本人の指示で入力した取引の取り消し（DELETE）のみ。
+ * それ以外の既存データの変更・削除は行わない。
  */
 
 type LineInput = { account?: unknown; amount?: unknown; memo?: unknown; tax_rate?: unknown; tax_included?: unknown }
@@ -509,5 +510,103 @@ export async function PUT(req: NextRequest) {
     total: newTotal,
     lines: parsedLines,
     replaced_entries: existing.length,
+  })
+}
+
+/**
+ * 取引を1件削除する（本人の指示で入力した取引の取り消し用）。
+ * { "transaction_id": "..." }
+ * 該当取引の journal_entries と transactions を削除する。
+ * 取引が存在しない場合は 404。明細の削除後に取引の削除に失敗したら、
+ * 元の明細を復元するよう試みる（レスポンスの restored で結果を返す）。
+ */
+export async function DELETE(req: NextRequest) {
+  const ctx = await authorizeShiro(req)
+  if (isErrorResponse(ctx)) return ctx
+  const { supabase } = ctx
+
+  let body: Record<string, unknown> = {}
+  try {
+    body = (await req.json()) as Record<string, unknown>
+  } catch {
+    // ボディなしの場合はクエリパラメータで受け付ける
+  }
+  const transactionId =
+    (typeof body.transaction_id === 'string' ? body.transaction_id.trim() : '') ||
+    (req.nextUrl.searchParams.get('transaction_id') ?? '').trim()
+  if (!transactionId) return badRequest('transaction_id は必須です')
+
+  const { data: txn, error: txnError } = await supabase
+    .from('transactions')
+    .select('id, date, description')
+    .eq('id', transactionId)
+    .maybeSingle()
+  if (txnError) return dbError('取引の取得に失敗しました', txnError)
+  if (!txn) {
+    return NextResponse.json({ error: '取引が見つかりません' }, { status: 404 })
+  }
+
+  // 復元用に元の明細を保持しておく（id は付け直しになるため除く）。
+  // 存在未確認のカラム名をクエリに書かないため select('*')。
+  const { data: existing, error: existingError } = await supabase
+    .from('journal_entries')
+    .select('*')
+    .eq('transaction_id', transactionId)
+  if (existingError) return dbError('明細の取得に失敗しました', existingError)
+  const backup = (existing ?? []).map((e) => {
+    const rest = { ...(e as Record<string, unknown>) }
+    delete rest.id
+    return rest
+  })
+
+  const { error: entriesDeleteError } = await supabase
+    .from('journal_entries')
+    .delete()
+    .eq('transaction_id', transactionId)
+  if (entriesDeleteError) {
+    return dbError('明細の削除に失敗しました', entriesDeleteError)
+  }
+
+  const { data: deleted, error: txnDeleteError } = await supabase
+    .from('transactions')
+    .delete()
+    .eq('id', transactionId)
+    .select('id')
+  if (txnDeleteError || !deleted || deleted.length === 0) {
+    // 取引が消えなかったら、元の明細を復元するよう試みる
+    let restored = backup.length === 0
+    if (backup.length > 0) {
+      const { error: restoreError } = await supabase
+        .from('journal_entries')
+        .insert(backup)
+      restored = !restoreError
+    }
+    if (!restored) {
+      return NextResponse.json(
+        {
+          error:
+            '取引の削除に失敗し、元の明細の復元もできませんでした。家計簿アプリで取引を確認してください',
+          transaction_id: transactionId,
+          restored: false,
+        },
+        { status: 500 },
+      )
+    }
+    if (txnDeleteError) {
+      const res = dbError('取引の削除に失敗しました（元の明細に戻しました）', txnDeleteError)
+      const payload = (await res.json()) as Record<string, unknown>
+      return NextResponse.json(
+        { ...payload, transaction_id: transactionId, restored: true },
+        { status: 500 },
+      )
+    }
+    return NextResponse.json({ error: '取引が見つかりません' }, { status: 404 })
+  }
+
+  return NextResponse.json({
+    transaction_id: transactionId,
+    date: txn.date,
+    description: txn.description,
+    deleted_entries: backup.length,
   })
 }

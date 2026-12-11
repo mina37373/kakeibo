@@ -39,7 +39,8 @@ Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/bui
 
 チャットでレシート写真を送り、シロが読み取って家計簿に入力するための入口。
 既存データの変更・削除は原則せず、新規取引の追加が中心。
-例外は税率の後付け（PATCH）と、合計金額が同じ場合の明細差し替え（PUT）のみ。
+例外は税率の後付け（PATCH）、合計金額が同じ場合の明細差し替え（PUT）、
+本人の指示で入力した取引の取り消し（DELETE）のみ。
 分析のための読み取りもできる（いずれも読み取り専用）。
 
 - `GET /api/shiro/accounts` — 既存の科目名・支払方法名の一覧（読み取り専用）
@@ -75,6 +76,11 @@ Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/bui
   日付・摘要は変更できない。`payment_method` 省略時は元の貸方科目を
   引き継ぐ。置き換えは既存明細の削除→新規明細の挿入で、挿入に
   失敗したら元の明細を復元するよう試みる（結果は `restored` で返す）。
+- `DELETE /api/shiro/entries` — 取引を1件削除する（本人の指示で入力した
+  取引の取り消し用）。`{ "transaction_id": "..." }` を受け、該当取引の
+  `journal_entries` と `transactions` を削除する。取引が存在しない場合は
+  404。明細の削除後に取引の削除に失敗したら、元の明細を復元するよう
+  試みる（結果は `restored` で返す）。
 
 認証はヘッダー `x-shiro-secret` と環境変数 `SHIRO_API_SECRET` の照合。
 必須の環境変数は `SHIRO_API_SECRET` と `SUPABASE_SERVICE_ROLE_KEY` のみ
