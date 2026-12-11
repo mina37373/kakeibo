@@ -39,8 +39,16 @@ Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/bui
 
 チャットでレシート写真を送り、シロが読み取って家計簿に入力するための入口。
 既存データの変更・削除はせず、新規取引の追加のみを行う。
+分析のための読み取りもできる（いずれも読み取り専用）。
 
 - `GET /api/shiro/accounts` — 既存の科目名・支払方法名の一覧（読み取り専用）
+- `GET /api/shiro/transactions` — 直近の取引と仕訳明細（読み取り専用）。
+  `?limit=`（既定50、最大500）、`?from=YYYY-MM-DD`、`?to=YYYY-MM-DD` で絞り込み可。
+  各取引に date / description / memo と、明細（科目名・debit_amount・
+  credit_amount・memo）を含む。日付の新しい順。
+- `GET /api/shiro/summary` — 月別・勘定科目別の集計（読み取り専用）。
+  `?month=YYYY-MM` 指定時はその月、未指定時は直近12ヶ月。
+  科目名・type 別に debit / credit 合計（net = debit − credit）を返す。
 - `POST /api/shiro/entries` — 支出を1件登録。仕訳はレシート入力と同じ形
   （借方: 明細の科目 / 貸方: 支払方法に紐づく科目）。
   科目名・支払方法名が既存にない場合は自動作成せず 400 エラー

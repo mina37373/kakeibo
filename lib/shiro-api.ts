@@ -77,14 +77,59 @@ function str(row: Row | undefined, key: string): string | null {
   return typeof v === 'string' && v.length > 0 ? v : null
 }
 
+/** 読み取りAPI用に行の文字列カラムを取り出す。無ければ null。 */
+export function rowStr(row: Row | undefined, key: string): string | null {
+  return str(row, key)
+}
+
+/** 読み取りAPI用に行の数値カラムを取り出す。数値でなければ 0。 */
+export function rowNum(row: Row | undefined, key: string): number {
+  const v = row?.[key]
+  return typeof v === 'number' && Number.isFinite(v) ? v : 0
+}
+
+/**
+ * select('*') で全行取得する（読み取りのみ）。
+ * PostgREST の既定上限（1000行）を超えるテーブルでも漏れないよう
+ * range でページングする。クエリにはカラム名を書かない
+ * （存在未確認のカラムを参照して Bad Request になるのを避けるため）。
+ */
+export async function fetchAllRows(
+  supabase: SupabaseClient,
+  table: string,
+): Promise<{ data: Row[] | null; error: SupabaseErrorLike | null }> {
+  const pageSize = 1000
+  const rows: Row[] = []
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await supabase
+      .from(table)
+      .select('*')
+      .range(from, from + pageSize - 1)
+    if (error) return { data: null, error }
+    const page = (data ?? []) as Row[]
+    rows.push(...page)
+    if (page.length < pageSize) break
+  }
+  return { data: rows, error: null }
+}
+
+/**
+ * 世帯に紐づく行だけに絞る。household_id が付いた行が1件も無ければ
+ * 全件を返す（カラム未移行の本番環境でも既存画面と同じ見え方にする）。
+ */
+export function filterHouseholdRows(rows: Row[], householdId: string): Row[] {
+  const mine = rows.filter((r) => str(r, 'household_id') === householdId)
+  return mine.length > 0 ? mine : rows
+}
+
 /** select('*') で全行取得。失敗したら null（呼び出し側で代替判定に回す）。 */
 async function fetchAll(
   supabase: SupabaseClient,
   table: string,
 ): Promise<Row[] | null> {
-  const { data, error } = await supabase.from(table).select('*')
+  const { data, error } = await fetchAllRows(supabase, table)
   if (error || !data) return null
-  return data as Row[]
+  return data
 }
 
 /**
