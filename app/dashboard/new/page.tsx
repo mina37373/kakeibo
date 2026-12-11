@@ -40,6 +40,9 @@ function NewTransactionForm() {
   const [showSuggestions, setShowSuggestions] = useState(false)
   const [ocrLoading, setOcrLoading] = useState(false)
   const [ocrResult, setOcrResult] = useState<string | null>(null)
+  const [usageCounts, setUsageCounts] = useState<Record<string, number>>({})
+  const [continueAfter, setContinueAfter] = useState(false)
+  const [savedToast, setSavedToast] = useState(false)
   const { householdId } = useHousehold()
 
   const parseReceiptText = (text: string) => {
@@ -139,19 +142,31 @@ function NewTransactionForm() {
   const fetchMasters = async () => {
     const { data: accs } = await supabase.from('accounts').select('*').order('display_order')
     if (accs) setAccounts(accs)
+    // よく使う順の並び替え用（直近の仕訳から科目の使用回数を数える）
+    const { data: recent } = await supabase.from('journal_entries').select('account_id').order('created_at', { ascending: false }).limit(1000)
+    if (recent) {
+      const counts: Record<string, number> = {}
+      recent.forEach((e: any) => { counts[e.account_id] = (counts[e.account_id] ?? 0) + 1 })
+      setUsageCounts(counts)
+    }
     const { data: pms } = await supabase.from('payment_methods').select('*').order('created_at')
     if (pms) {
       const kindOrder: Record<string, number> = { cash: 0, bank: 1, debit: 2, credit_card: 3, e_money: 4, other: 5 }
       setPaymentMethods([...pms].sort((a, b) => (kindOrder[a.kind] ?? 9) - (kindOrder[b.kind] ?? 9)))
+      const lastPm = localStorage.getItem('last_payment_method_id')
+      if (lastPm && pms.some((p: any) => p.id === lastPm)) setPaymentMethodId(lastPm)
     }
   }
 
   const pinnedIds: string[] = JSON.parse(localStorage.getItem('pinned_accounts') ?? '[]')
+  const byUsage = (a: Account, b: Account) => (usageCounts[b.id] ?? 0) - (usageCounts[a.id] ?? 0)
   const filteredAccounts = [
-    ...accounts.filter(a => a.type === type && pinnedIds.includes(a.id)),
-    ...accounts.filter(a => a.type === type && !pinnedIds.includes(a.id)),
+    ...accounts.filter(a => a.type === type && pinnedIds.includes(a.id)).sort(byUsage),
+    ...accounts.filter(a => a.type === type && !pinnedIds.includes(a.id)).sort(byUsage),
   ]
   const assetAccounts = accounts.filter(a => a.type === 'asset')
+  const pmUsage: Record<string, number> = JSON.parse(localStorage.getItem('pm_usage_counts') ?? '{}')
+  const sortedPaymentMethods = [...paymentMethods].sort((a, b) => (pmUsage[b.id] ?? 0) - (pmUsage[a.id] ?? 0))
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -213,8 +228,23 @@ function NewTransactionForm() {
       }
     }
 
-    router.push('/dashboard/transactions')
+    if (paymentMethodId) {
+      localStorage.setItem('last_payment_method_id', paymentMethodId)
+      const counts: Record<string, number> = JSON.parse(localStorage.getItem('pm_usage_counts') ?? '{}')
+      counts[paymentMethodId] = (counts[paymentMethodId] ?? 0) + 1
+      localStorage.setItem('pm_usage_counts', JSON.stringify(counts))
+    }
     setLoading(false)
+    if (continueAfter) {
+      setContinueAfter(false)
+      setAmount(''); setDescription(''); setMemo('')
+      setReceiptFile(null); setReceiptPreview(null); setOcrResult(null)
+      setSavedToast(true)
+      setTimeout(() => setSavedToast(false), 2500)
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    } else {
+      router.push('/dashboard/transactions')
+    }
   }
 
   return (
@@ -362,7 +392,7 @@ function NewTransactionForm() {
                 <div>
                   <label className="block text-xs font-medium mb-2" style={{ color: 'var(--text2)' }}>支払い方法</label>
                   <div className="grid grid-cols-2 gap-2">
-                    {paymentMethods.map(pm => (
+                    {sortedPaymentMethods.map(pm => (
                       <button key={pm.id} type="button" onClick={() => setPaymentMethodId(pm.id)}
                         className="py-2 px-3 rounded-xl text-xs font-medium border transition-colors"
                         style={{
@@ -419,11 +449,21 @@ function NewTransactionForm() {
 
           {error && <p className="text-sm text-center" style={{ color: '#f87171' }}>{error}</p>}
 
-          <button type="submit" disabled={loading}
-            className="w-full text-white rounded-2xl py-4 text-sm font-bold disabled:opacity-50"
-            style={{ backgroundColor: 'var(--accent)' }}>
-            {loading ? '登録中...' : '登録する'}
-          </button>
+          <div className="sticky bottom-20 z-10 flex gap-2">
+            <button type="submit" disabled={loading} onClick={() => setContinueAfter(true)}
+              className="flex-1 rounded-2xl py-4 text-sm font-bold disabled:opacity-50 border"
+              style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--accent)', color: 'var(--accent)' }}>
+              続けて入力
+            </button>
+            <button type="submit" disabled={loading} onClick={() => setContinueAfter(false)}
+              className="flex-[2] text-white rounded-2xl py-4 text-sm font-bold disabled:opacity-50 shadow-lg"
+              style={{ backgroundColor: 'var(--accent)' }}>
+              {loading ? '登録中...' : '登録する'}
+            </button>
+          </div>
+          {savedToast && (
+            <p className="text-sm text-center font-medium" style={{ color: 'var(--accent)' }}>✓ 登録しました。続けてどうぞ</p>
+          )}
         </form>
       </main>
     </Page>
