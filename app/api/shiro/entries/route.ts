@@ -14,8 +14,9 @@ import { authorizeShiro, dbError, fetchMaster, isErrorResponse } from '@/lib/shi
  *   "memo": "レシートから入力",          // 任意
  *   "payment_method": "現金",            // payment_methods.name と完全一致
  *   "lines": [                          // 必須 借方明細（1行以上）
- *     { "account": "食費", "amount": 3240, "memo": "任意", "tax_rate": 8 }
- *   ]
+ *     { "account": "食費", "amount": 3240, "memo": "任意", "tax_rate": 8 },
+ *     { "account": "食費", "amount": -67, "memo": "ポイント値引き" }
+ *   ]  // 値引き明細はマイナスで指定可。lines の合計は正であること
  * }
  *
  * 貸方は payment_method（支払方法に紐づく科目）か、credit_account
@@ -69,8 +70,8 @@ function parseLines(raw: unknown): ParsedLine[] | NextResponse {
     const account = typeof line.account === 'string' ? line.account.trim() : ''
     const amount = typeof line.amount === 'number' ? line.amount : NaN
     if (!account) return badRequest('lines[].account は必須です')
-    if (!Number.isInteger(amount) || amount <= 0) {
-      return badRequest('lines[].amount は正の整数（円）で指定してください')
+    if (!Number.isInteger(amount) || amount === 0) {
+      return badRequest('lines[].amount は0以外の整数（円）で指定してください。値引き明細はマイナスで指定できます')
     }
     const taxRate = parseTaxRate(line.tax_rate)
     if (taxRate === undefined) {
@@ -88,6 +89,11 @@ function parseLines(raw: unknown): ParsedLine[] | NextResponse {
       // （既存レシート入力の保存形: 借方 tax_rate/tax_included、貸方 0/true）
       tax_included: taxRate === null ? null : (line.tax_included ?? true),
     })
+  }
+  // 値引き（マイナス明細）を含めても、取引合計は正でなければならない
+  const total = parsedLines.reduce((sum, l) => sum + l.amount, 0)
+  if (total <= 0) {
+    return badRequest('lines の合計は正の金額になるようにしてください（値引き明細はマイナスで指定できます）', { total })
   }
   return parsedLines
 }

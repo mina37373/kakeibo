@@ -79,7 +79,7 @@ export default function DashboardPage() {
       .gte('transactions.date', `${month}-01`)
       .lte('transactions.date', `${month}-31`)
     if (data) {
-      const exp = data.filter((e: any) => e.accounts?.type === 'expense' && e.debit_amount > 0).reduce((s: number, e: any) => s + e.debit_amount, 0)
+      const exp = data.filter((e: any) => e.accounts?.type === 'expense' && e.debit_amount !== 0).reduce((s: number, e: any) => s + e.debit_amount, 0)
       const inc = data.filter((e: any) => e.accounts?.type === 'income' && e.credit_amount > 0).reduce((s: number, e: any) => s + e.credit_amount, 0)
       setMonthTotal(exp); setMonthIncome(inc)
     }

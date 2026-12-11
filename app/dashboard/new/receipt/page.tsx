@@ -74,7 +74,7 @@ function ReceiptInputContent() {
     if (!data) return
     setDate(data.date)
     setDescription(data.description ?? '')
-    const expEntries = data.journal_entries.filter((e: any) => e.accounts?.type === 'expense' && e.debit_amount > 0)
+    const expEntries = data.journal_entries.filter((e: any) => e.accounts?.type === 'expense' && e.debit_amount !== 0)
     const pmEntry = data.journal_entries.find((e: any) => e.accounts?.type === 'asset' && e.credit_amount > 0)
     if (pmEntry) {
       const { data: pms } = await supabase.from('payment_methods').select('id, account_id')
