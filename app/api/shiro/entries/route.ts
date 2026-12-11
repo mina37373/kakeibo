@@ -78,10 +78,10 @@ export async function POST(req: NextRequest) {
   const [{ data: accounts, error: accError }, { data: pms, error: pmError }] =
     await Promise.all([
       fetchMaster<{ id: string; name: string; type: string }>(
-        supabase, 'accounts', 'id, name, type', householdId,
+        supabase, 'accounts', householdId,
       ),
       fetchMaster<{ id: string; name: string; kind: string; account_id: string }>(
-        supabase, 'payment_methods', 'id, name, kind, account_id', householdId,
+        supabase, 'payment_methods', householdId,
       ),
     ])
   if (accError) return dbError('勘定科目の取得に失敗しました', accError)

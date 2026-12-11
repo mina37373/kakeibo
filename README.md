@@ -52,9 +52,28 @@ Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/bui
 `SHIRO_API_SECRET` が未設定の間は無効（503）。
 
 入力先の世帯と入力者は自動で決まる（世帯が1件だけならその世帯、
-メンバーが1人ならその人、複数なら owner ロールの人）。
+複数あっても owner メンバーがいる世帯・実際に取引や科目が紐づいている世帯が
+1つだけならそれ。入力者はメンバー、世帯の作成者、既存取引の作成者の順）。
+本番DBでは `household_members` の取得や `accounts.household_id` での絞り込みが
+Bad Request になるため、クエリには存在未確認のカラム名を書かず
+`select('*')`＋JS側判定にしている。
 決められない場合のみ、任意の `SHIRO_HOUSEHOLD_ID` / `SHIRO_USER_ID` で
 明示できる（設定されていればそちらを優先）。
+
+### 世帯・ユーザーを手動で指定する場合（1回だけ）
+
+自動判定で「世帯が複数あるため自動で決められません」等が出たら、
+以下を1回だけ行えばよい。以後は設定不要。
+
+1. Supabase ダッシュボード → Table Editor → `households` を開き、
+   普段使っている世帯の行の `id` をコピーする。
+   （どの行か分からない場合は、Table Editor で `transactions` を開き、
+   自分の取引に付いている `household_id` をコピーする）
+2. Vercel → kakeibo プロジェクト → Settings → Environment Variables で
+   `SHIRO_HOUSEHOLD_ID` にその値を追加して保存する。
+3. 入力者も決まらないと言われた場合は、Supabase → Authentication → Users で
+   自分のユーザーの UID をコピーし、同じく `SHIRO_USER_ID` に追加する。
+4. Vercel で再デプロイ（Deployments → 最新の「…」→ Redeploy）する。
 
 ```bash
 curl -X POST https://<デプロイ先>/api/shiro/entries \
