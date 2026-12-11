@@ -40,6 +40,23 @@ function configError(message: string): NextResponse {
   return NextResponse.json({ error: message }, { status: 500 })
 }
 
+type SupabaseErrorLike = { code?: string; message?: string; hint?: string }
+
+/** DBエラーの詳細付き500。秘密情報は含めない（code/message/hintのみ）。 */
+export function dbError(message: string, error: SupabaseErrorLike): NextResponse {
+  return NextResponse.json(
+    {
+      error: message,
+      supabase_error: {
+        code: error.code ?? null,
+        message: error.message ?? null,
+        hint: error.hint ?? null,
+      },
+    },
+    { status: 500 },
+  )
+}
+
 /**
  * 世帯IDを決める。環境変数が優先。
  * 未設定の場合は読み取りのみで安全に1件に絞れる場合だけ自動採用し、
@@ -54,7 +71,7 @@ async function resolveHouseholdId(
   const { data: households, error: householdsError } = await supabase
     .from('households')
     .select('id')
-  if (householdsError) return configError('世帯の取得に失敗しました')
+  if (householdsError) return dbError('世帯の取得に失敗しました', householdsError)
   if (!households || households.length === 0) {
     return configError(
       '世帯が見つかりません（世帯数: 0）。SHIRO_HOUSEHOLD_ID を設定してください',
@@ -70,7 +87,7 @@ async function resolveHouseholdId(
     .from('accounts')
     .select('household_id')
     .in('household_id', householdIds)
-  if (accountsError) return configError('勘定科目の取得に失敗しました')
+  if (accountsError) return dbError('勘定科目の取得に失敗しました', accountsError)
 
   const withAccounts = new Set<string>()
   for (const account of accounts ?? []) {
@@ -88,7 +105,7 @@ async function resolveHouseholdId(
       .select('household_id')
       .in('household_id', accountCandidates)
       .eq('role', 'owner')
-    if (ownersError) return configError('世帯メンバーの取得に失敗しました')
+    if (ownersError) return dbError('世帯メンバーの取得に失敗しました', ownersError)
 
     const withOwner = new Set<string>()
     for (const owner of owners ?? []) {
@@ -125,7 +142,7 @@ async function resolveUserId(
     .from('household_members')
     .select('user_id, role')
     .eq('household_id', householdId)
-  if (error) return configError('世帯メンバーの取得に失敗しました')
+  if (error) return dbError('世帯メンバーの取得に失敗しました', error)
   if (!data || data.length === 0) {
     return configError(
       '世帯メンバーが見つかりません。SHIRO_USER_ID を設定してください',
