@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { authorizeShiro, isErrorResponse } from '@/lib/shiro-api'
+import { authorizeShiro, dbError, isErrorResponse } from '@/lib/shiro-api'
 
 /**
  * シロ（Muse）がチャット経由で家計簿に支出を入力するためのエンドポイント。
@@ -86,12 +86,8 @@ export async function POST(req: NextRequest) {
         .select('id, name, kind, account_id')
         .eq('household_id', householdId),
     ])
-  if (accError || pmError) {
-    return NextResponse.json(
-      { error: 'マスタの取得に失敗しました' },
-      { status: 500 },
-    )
-  }
+  if (accError) return dbError('勘定科目の取得に失敗しました', accError)
+  if (pmError) return dbError('支払方法の取得に失敗しました', pmError)
 
   const accountByName = new Map((accounts ?? []).map((a) => [a.name, a]))
   const unknownAccounts = [
@@ -119,7 +115,9 @@ export async function POST(req: NextRequest) {
     .select('id')
     .single()
   if (txnError || !txn) {
-    return NextResponse.json({ error: '取引の登録に失敗しました' }, { status: 500 })
+    return txnError
+      ? dbError('取引の登録に失敗しました', txnError)
+      : NextResponse.json({ error: '取引の登録に失敗しました' }, { status: 500 })
   }
 
   const entries = parsedLines.flatMap((line) => [
@@ -141,7 +139,7 @@ export async function POST(req: NextRequest) {
   if (entryError) {
     // 仕訳が入らなかった取引だけを取り消す（今回作った行のみ。既存データには触れない）
     await supabase.from('transactions').delete().eq('id', txn.id)
-    return NextResponse.json({ error: '仕訳の登録に失敗しました' }, { status: 500 })
+    return dbError('仕訳の登録に失敗しました', entryError)
   }
 
   return NextResponse.json(

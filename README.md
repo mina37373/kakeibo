@@ -62,3 +62,32 @@ curl -X POST https://<デプロイ先>/api/shiro/entries \
   -H 'x-shiro-secret: <SHIRO_API_SECRET>' \
   -d '{"date":"2026-12-12","description":"業務スーパー洲本店","payment_method":"現金","lines":[{"account":"食費","amount":3240}]}'
 ```
+
+### トラブルシューティング（500エラー時）
+
+DBエラー時はレスポンスに `supabase_error: {code, message, hint}` が付く。
+`code` で切り分ける（対処SQLは Supabase ダッシュボードの SQL Editor で実行。
+既存データの変更・削除はしないこと）。
+
+- `42501`（permission denied）: service_role への権限不足。対象テーブルに
+  GRANT する。例:
+
+  ```sql
+  grant select, insert, update, delete on public.accounts to service_role;
+  grant select, insert, update, delete on public.payment_methods to service_role;
+  grant select, insert, update, delete on public.transactions to service_role;
+  grant select, insert, update, delete on public.journal_entries to service_role;
+  grant select on public.households to service_role;
+  grant select on public.household_members to service_role;
+  ```
+
+- `42703`（column does not exist）: `accounts.household_id` などの列が
+  本番DBに未追加の可能性。列追加の例:
+
+  ```sql
+  alter table public.accounts
+    add column if not exists household_id uuid references public.households(id);
+  ```
+
+  既存行への household_id の backfill（埋め戻し）は、内容を確認してから
+  別途行うこと。自動では行わない。

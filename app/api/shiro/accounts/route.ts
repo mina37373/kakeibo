@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { authorizeShiro, isErrorResponse } from '@/lib/shiro-api'
+import { authorizeShiro, dbError, isErrorResponse } from '@/lib/shiro-api'
 
 /**
  * シロが入力前に既存の科目名・支払方法名を確認するための一覧（読み取り専用）。
@@ -23,9 +23,8 @@ export async function GET(req: NextRequest) {
         .eq('household_id', householdId)
         .order('created_at'),
     ])
-  if (accError || pmError) {
-    return NextResponse.json({ error: 'マスタの取得に失敗しました' }, { status: 500 })
-  }
+  if (accError) return dbError('勘定科目の取得に失敗しました', accError)
+  if (pmError) return dbError('支払方法の取得に失敗しました', pmError)
 
   return NextResponse.json({
     accounts: accounts ?? [],
