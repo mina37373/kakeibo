@@ -10,15 +10,25 @@ export function Page({ children }: { children: React.ReactNode }) {
   )
 }
 
-export function Header({ title, backPath, right }: { title: string; backPath?: string; right?: React.ReactNode }) {
+export function Header({ title, backPath, onBack, right }: { title: string; backPath?: string; onBack?: () => void; right?: React.ReactNode }) {
   const router = useRouter()
+  // 「戻る」は基本的に実際に来た画面へ戻る（ブラウザ履歴のback）。backPathは、直接このURLを開いた場合など
+  // アプリ内に戻り先の履歴が無いときだけのフォールバックとして使う
+  // （window.history.state.idx はNext.jsのApp Routerクライアントが履歴の位置を保持している値）
+  const handleBack = () => {
+    if (onBack) { onBack(); return }
+    if (!backPath) return
+    const idx = typeof window !== 'undefined' ? (window.history.state as any)?.idx : undefined
+    if (typeof idx === 'number' && idx > 0) router.back()
+    else router.push(backPath)
+  }
   return (
     <header
       className="px-5 py-4 flex items-center gap-3 border-b sticky top-0 z-10"
       style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
     >
-      {backPath && (
-        <button onClick={() => router.push(backPath)} style={{ color: 'var(--text2)' }} className="text-xl">←</button>
+      {(backPath || onBack) && (
+        <button onClick={handleBack} style={{ color: 'var(--text2)' }} className="text-xl">←</button>
       )}
       <h1 className="font-bold flex-1 min-w-0 truncate" style={{ color: 'var(--text)' }}>{title}</h1>
       {right && <div className="shrink-0">{right}</div>}

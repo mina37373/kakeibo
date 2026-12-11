@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useRouter } from 'next/navigation'
+import { Wallet } from 'lucide-react'
 
 export default function LoginPage() {
   const router = useRouter()
@@ -55,7 +56,7 @@ export default function LoginPage() {
       <div className="w-full max-w-sm">
         <div className="text-center mb-10">
           <div className="inline-flex items-center justify-center w-14 h-14 bg-blue-500 rounded-2xl mb-4">
-            <span className="text-white text-2xl">📒</span>
+            <Wallet className="text-white" size={28} />
           </div>
           <h1 className="text-2xl font-bold text-white">Kakeibo</h1>
           <p className="text-slate-400 text-sm mt-1">家計簿・会計管理アプリ</p>

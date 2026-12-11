@@ -1,9 +1,12 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, Fragment } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { Page, Header } from '@/components/ui'
+import { downloadCSV } from '@/lib/csv'
+import { monthEndStr } from '@/lib/date'
+import { Download, Printer } from 'lucide-react'
 
 type Account = { id: string; name: string; type: string }
 type LedgerEntry = {
@@ -15,23 +18,42 @@ type LedgerEntry = {
   credit_amount: number
   balance: number
   counterpart: string
+  memo: string
+}
+type LedgerGroup = {
+  key: string
+  date: string
+  description: string
+  debit_amount: number
+  credit_amount: number
+  balance: number
+  counterpart: string
+  entries: LedgerEntry[]
 }
 
 const TYPE_LABEL: Record<string, string> = {
   expense: '支出', income: '収入', asset: '資産', liability: '負債',
 }
 
+const NEGATIVE = '#f87171'
+
 export default function LedgerPage() {
   const router = useRouter()
   const [accounts, setAccounts] = useState<Account[]>([])
   const [selectedId, setSelectedId] = useState('')
   const [entries, setEntries] = useState<LedgerEntry[]>([])
+  const [openingBalance, setOpeningBalance] = useState(0)
   const today = new Date()
   const firstOfMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-01`
   const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
   const [startDate, setStartDate] = useState(firstOfMonth)
   const [endDate, setEndDate] = useState(todayStr)
   const [loading, setLoading] = useState(false)
+  const [expandedKey, setExpandedKey] = useState<string | null>(null)
+
+  // 集計・グラフの科目名から来た場合は、戻るボタンでそちらに戻れるようにする
+  const backPath = (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('from') === 'analytics')
+    ? '/dashboard/analytics' : '/dashboard'
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -50,16 +72,42 @@ export default function LedgerPage() {
       const typeOrder: Record<string, number> = { asset: 0, liability: 1, income: 2, expense: 3 }
       const sorted = [...data].sort((a, b) => (typeOrder[a.type] ?? 9) - (typeOrder[b.type] ?? 9))
       setAccounts(sorted)
-      if (sorted.length > 0) setSelectedId(sorted[0].id)
+
+      // 集計・グラフの科目名から来た場合（?account=<id>&month=<yyyy-mm>）は、その科目・対象月を初期表示にする
+      const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
+      const paramAccountId = params?.get('account')
+      const paramMonth = params?.get('month')
+      if (paramMonth) {
+        setStartDate(`${paramMonth}-01`)
+        setEndDate(monthEndStr(paramMonth))
+      }
+      if (paramAccountId && sorted.some(a => a.id === paramAccountId)) {
+        setSelectedId(paramAccountId)
+        return
+      }
+
+      const foodAccount = sorted.find(a => a.name === '食費')
+      if (foodAccount) setSelectedId(foodAccount.id)
+      else if (sorted.length > 0) setSelectedId(sorted[0].id)
     }
   }
 
   const fetchLedger = async () => {
     setLoading(true)
+
+    // 開始日より前の残高（前期繰越）
+    const { data: priorEntries } = await supabase
+      .from('journal_entries')
+      .select('debit_amount, credit_amount, transactions!inner(date)')
+      .eq('account_id', selectedId)
+      .lt('transactions.date', startDate)
+    const opening = (priorEntries ?? []).reduce((s: number, e: any) => s + (e.debit_amount ?? 0) - (e.credit_amount ?? 0), 0)
+    setOpeningBalance(opening)
+
     const { data } = await supabase
       .from('journal_entries')
       .select(`
-        id, debit_amount, credit_amount,
+        id, debit_amount, credit_amount, memo,
         transactions!inner(id, date, description),
         accounts(name)
       `)
@@ -69,18 +117,43 @@ export default function LedgerPage() {
       .order('transactions(date)', { ascending: true })
 
     if (data) {
-      let balance = 0
+      // 相手科目を取得（同じ取引内の他科目エントリ）。費用・収益からは資産・負債側だけを、
+      // 資産・負債からは費用・収益側だけを拾う（同じレシート内の他カテゴリに引きずられないように）
+      const selectedType = accounts.find(a => a.id === selectedId)?.type
+      // 資産・負債側を見ている場合は、費用・収益の相手科目に加えて、振替やクレカ引き落としのような
+      // 資産⇄資産・資産⇄負債の相手科目も拾う（除外すると振替が「複数」表示になってしまうため）
+      const wantTypes = selectedType === 'expense' || selectedType === 'income' ? ['asset', 'liability'] : ['expense', 'income', 'asset', 'liability']
+      const txnIds = [...new Set(data.map((e: any) => e.transactions?.id).filter(Boolean))]
+      const counterpartByTxn: Record<string, Set<string>> = {}
+      if (txnIds.length > 0) {
+        const { data: others } = await supabase
+          .from('journal_entries')
+          .select('transaction_id, account_id, accounts(name, type)')
+          .in('transaction_id', txnIds)
+        ;(others ?? []).forEach((e: any) => {
+          if (e.account_id === selectedId) return
+          if (!wantTypes.includes(e.accounts?.type)) return
+          if (!counterpartByTxn[e.transaction_id]) counterpartByTxn[e.transaction_id] = new Set()
+          if (e.accounts?.name) counterpartByTxn[e.transaction_id].add(e.accounts.name)
+        })
+      }
+
+      let balance = opening
       const rows: LedgerEntry[] = data.map((e: any) => {
         balance += (e.debit_amount ?? 0) - (e.credit_amount ?? 0)
+        const txnId = e.transactions?.id ?? ''
+        const names = counterpartByTxn[txnId]
+        const counterpart = names ? (names.size === 1 ? [...names][0] : `複数科目(${names.size})`) : ''
         return {
           id: e.id,
-          txnId: e.transactions?.id ?? '',
+          txnId,
           date: e.transactions?.date ?? '',
           description: e.transactions?.description ?? '',
           debit_amount: e.debit_amount ?? 0,
           credit_amount: e.credit_amount ?? 0,
           balance,
-          counterpart: '',
+          counterpart,
+          memo: e.memo || '',
         }
       })
       setEntries(rows)
@@ -92,13 +165,51 @@ export default function LedgerPage() {
   const totalDebit = entries.reduce((s, e) => s + e.debit_amount, 0)
   const totalCredit = entries.reduce((s, e) => s + e.credit_amount, 0)
 
+  // 同じ日・同じお店(摘要)の仕訳を1行にまとめる
+  const groups: LedgerGroup[] = []
+  const groupIndex: Record<string, number> = {}
+  entries.forEach(e => {
+    const key = `${e.date}|||${e.description}`
+    if (!(key in groupIndex)) {
+      groupIndex[key] = groups.length
+      groups.push({ key, date: e.date, description: e.description, debit_amount: 0, credit_amount: 0, balance: 0, counterpart: e.counterpart, entries: [] })
+    }
+    const g = groups[groupIndex[key]]
+    g.debit_amount += e.debit_amount
+    g.credit_amount += e.credit_amount
+    g.balance = e.balance
+    if (g.counterpart !== e.counterpart) g.counterpart = ''
+    g.entries.push(e)
+  })
+
+  const handleExportCSV = () => {
+    const rows: (string | number)[][] = [['日付', '摘要', '相手科目', '借方', '貸方', '残高']]
+    rows.push(['', '前期繰越', '', '', '', openingBalance])
+    groups.forEach(g => {
+      rows.push([g.date, g.description || '', g.counterpart || '（複数）', g.debit_amount > 0 ? g.debit_amount : '', g.credit_amount > 0 ? g.credit_amount : '', g.balance])
+    })
+    rows.push(['', '合計／次期繰越', '', totalDebit, totalCredit, openingBalance + totalDebit - totalCredit])
+    downloadCSV(`科目別の記録_${selectedAccount?.name ?? ''}_${startDate}_${endDate}.csv`, rows)
+  }
+
   return (
     <Page>
-      <Header title="総勘定元帳" backPath="/dashboard" right={
-        <button onClick={() => window.print()} className="no-print text-xs border rounded-lg px-3 py-1.5"
-          style={{ color: 'var(--text3)', borderColor: 'var(--border)' }}>🖨 印刷/PDF</button>
+      <Header title="取引履歴" backPath={backPath} right={
+        <div className="flex gap-2">
+          <button onClick={handleExportCSV} className="no-print text-xs border rounded-lg px-3 py-1.5 flex items-center gap-1"
+            style={{ color: 'var(--text3)', borderColor: 'var(--border)' }}><Download size={12} />CSV</button>
+          <button onClick={() => window.print()} className="no-print text-xs border rounded-lg px-3 py-1.5 flex items-center gap-1"
+            style={{ color: 'var(--text3)', borderColor: 'var(--border)' }}><Printer size={12} />印刷/PDF</button>
+        </div>
       } />
-      <main className="max-w-lg mx-auto p-4 flex flex-col gap-4">
+      <main className="max-w-lg md:max-w-5xl mx-auto p-4 flex flex-col gap-4">
+
+        {/* タブ：取引履歴／科目別の記録（内部的には仕訳帳／総勘定元帳） */}
+        <div className="flex rounded-xl overflow-hidden border" style={{ borderColor: 'var(--border)' }}>
+          <button onClick={() => router.replace('/dashboard/transactions')}
+            className="flex-1 py-2 text-sm font-medium transition-colors" style={{ backgroundColor: 'var(--bg2)', color: 'var(--text3)' }}>取引履歴</button>
+          <button className="flex-1 py-2 text-sm font-medium" style={{ backgroundColor: 'var(--accent)', color: '#fff' }}>科目別の記録</button>
+        </div>
 
         {/* 日付範囲 */}
         <div className="rounded-2xl border p-4 flex gap-3" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
@@ -134,11 +245,99 @@ export default function LedgerPage() {
           </select>
         </div>
 
-        {/* 元帳テーブル */}
+        {/* 元帳：スマホはカード形式 */}
         {loading ? (
           <p className="text-center py-8" style={{ color: 'var(--text3)' }}>読み込み中...</p>
         ) : (
-          <div className="rounded-2xl border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
+          <div className="md:hidden rounded-2xl border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
+            <div className="px-4 py-3 border-b flex items-center justify-between"
+              style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)' }}>
+              <p className="text-xs font-bold" style={{ color: 'var(--accent)' }}>
+                {selectedAccount?.name}（{TYPE_LABEL[selectedAccount?.type ?? ''] ?? ''}）
+              </p>
+              <p className="text-xs" style={{ color: 'var(--text3)' }}>{entries.length}件</p>
+            </div>
+
+            {/* 前期繰越 */}
+            <div className="flex justify-between items-center px-4 py-2.5 border-b" style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)' }}>
+              <span className="text-sm font-medium" style={{ color: 'var(--text2)' }}>前期繰越</span>
+              <span className="text-sm font-medium" style={{ color: openingBalance < 0 ? NEGATIVE : 'var(--text)' }}>
+                ¥{openingBalance.toLocaleString()}
+              </span>
+            </div>
+
+            {groups.length === 0 ? (
+              <p className="text-sm text-center py-6" style={{ color: 'var(--text3)' }}>この期間の仕訳はありません</p>
+            ) : groups.map(g => {
+              const isMulti = g.entries.length > 1
+              const isOpen = expandedKey === g.key
+              const amount = g.debit_amount > 0 ? g.debit_amount : g.credit_amount
+              const isCredit = g.credit_amount > 0 && g.debit_amount === 0
+              return (
+                <div key={g.key} className="border-b last:border-b-0" style={{ borderColor: 'var(--border)' }}>
+                  <div
+                    onClick={() => isMulti ? setExpandedKey(isOpen ? null : g.key) : router.push(`/dashboard/transactions/${g.entries[0].txnId}?from=ledger`)}
+                    className="px-4 py-3 flex items-center justify-between gap-2 cursor-pointer active:opacity-70"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium truncate" style={{ color: 'var(--text)' }}>
+                        {g.description || '（内容なし）'}
+                        {isMulti && <span className="ml-1.5 text-xs" style={{ color: 'var(--text3)' }}>×{g.entries.length}件{isOpen ? '▲' : '▼'}</span>}
+                      </p>
+                      <p className="text-xs truncate" style={{ color: 'var(--text3)' }}>
+                        {g.date}{g.counterpart && ` · → ${g.counterpart}`}
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p className="text-sm font-semibold" style={{ color: isCredit ? 'var(--accent)' : 'var(--text)' }}>
+                        ¥{amount.toLocaleString()}
+                      </p>
+                      <p className="text-[10px]" style={{ color: g.balance < 0 ? NEGATIVE : 'var(--text3)' }}>残高 ¥{g.balance.toLocaleString()}</p>
+                    </div>
+                  </div>
+                  {isMulti && isOpen && (
+                    <div style={{ backgroundColor: 'var(--bg3)' }}>
+                      {g.entries.map(e => {
+                        const eAmount = e.debit_amount > 0 ? e.debit_amount : e.credit_amount
+                        const eIsCredit = e.credit_amount > 0 && e.debit_amount === 0
+                        return (
+                          <div key={e.id} onClick={() => router.push(`/dashboard/transactions/${e.txnId}?from=ledger`)}
+                            className="px-4 py-2 pl-6 flex items-center justify-between cursor-pointer active:opacity-70 border-t"
+                            style={{ borderColor: 'var(--border)' }}>
+                            <p className="text-xs truncate" style={{ color: 'var(--text3)' }}>{e.memo || '（メモなし）'}</p>
+                            <p className="text-xs font-medium shrink-0 ml-2" style={{ color: eIsCredit ? 'var(--accent)' : 'var(--text2)' }}>
+                              ¥{eAmount.toLocaleString()}
+                            </p>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+
+            {/* 合計 */}
+            {entries.length > 0 && (
+              <div className="px-4 py-3 border-t flex flex-col gap-1" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg3)' }}>
+                <div className="flex justify-between">
+                  <span className="text-xs" style={{ color: 'var(--text3)' }}>借方合計 / 貸方合計</span>
+                  <span className="text-xs" style={{ color: 'var(--text2)' }}>¥{totalDebit.toLocaleString()} / ¥{totalCredit.toLocaleString()}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-sm font-bold" style={{ color: 'var(--text)' }}>次期繰越</span>
+                  <span className="text-sm font-bold" style={{ color: (openingBalance + totalDebit - totalCredit) < 0 ? NEGATIVE : 'var(--text)' }}>
+                    ¥{(openingBalance + totalDebit - totalCredit).toLocaleString()}
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* 元帳テーブル：PC（伝票の総勘定元帳と同じ列構成） */}
+        {loading ? null : (
+          <div className="hidden md:block rounded-2xl border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
             {/* ヘッダー */}
             <div className="px-4 py-3 border-b flex items-center justify-between"
               style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)' }}>
@@ -148,47 +347,97 @@ export default function LedgerPage() {
               <p className="text-xs" style={{ color: 'var(--text3)' }}>{entries.length}件</p>
             </div>
 
-            {/* カラムヘッダー */}
-            <div className="grid text-xs px-4 py-2 border-b" style={{ gridTemplateColumns: '3fr 2fr 2fr 2fr', borderColor: 'var(--border)', backgroundColor: 'var(--bg2)' }}>
-              {['日付・内容', '借方', '貸方', '残高'].map(h => (
-                <span key={h} style={{ color: 'var(--text3)' }}>{h}</span>
-              ))}
-            </div>
+            <table className="w-full border-collapse" style={{ tableLayout: 'fixed' }}>
+              <colgroup>
+                <col style={{ width: '9%' }} />
+                <col style={{ width: '17%' }} />
+                <col style={{ width: '29%' }} />
+                <col style={{ width: '15%' }} />
+                <col style={{ width: '15%' }} />
+                <col style={{ width: '15%' }} />
+              </colgroup>
+              <thead>
+                <tr style={{ backgroundColor: 'var(--bg3)' }}>
+                  {['日付', '相手科目', '摘要', '借方', '貸方', '残高'].map((h, i) => (
+                    <th key={h} className={`text-[11px] font-medium px-3 py-2.5 border-b-2 text-center ${i > 0 ? 'border-l' : ''}`}
+                      style={{ borderColor: 'var(--border)', color: 'var(--text3)' }}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {/* 前期繰越 */}
+                <tr style={{ backgroundColor: 'var(--bg3)' }}>
+                  <td className="text-xs px-3 py-2 border-t" style={{ borderColor: 'var(--border)', borderLeft: 'none', color: 'var(--text3)' }}>—</td>
+                  <td className="text-xs px-3 py-2 border-t border-l" style={{ borderColor: 'var(--border)', color: 'var(--text3)' }}>—</td>
+                  <td className="text-xs px-3 py-2 border-t border-l font-medium" style={{ borderColor: 'var(--border)', color: 'var(--text2)' }}>前期繰越</td>
+                  <td className="text-xs px-3 py-2 border-t border-l text-right tabular-nums" style={{ borderColor: 'var(--border)', color: 'var(--text3)' }}>—</td>
+                  <td className="text-xs px-3 py-2 border-t border-l text-right tabular-nums" style={{ borderColor: 'var(--border)', color: 'var(--text3)' }}>—</td>
+                  <td className="text-xs px-3 py-2 border-t border-l text-right tabular-nums font-medium" style={{ borderColor: 'var(--border)', color: openingBalance < 0 ? NEGATIVE : 'var(--text)' }}>
+                    ¥{openingBalance.toLocaleString()}
+                  </td>
+                </tr>
 
-            {/* 行 */}
-            <div style={{ backgroundColor: 'var(--bg2)' }}>
-              {entries.length === 0 ? (
-                <p className="text-sm text-center py-6" style={{ color: 'var(--text3)' }}>この月の仕訳はありません</p>
-              ) : entries.map(e => (
-                <div key={e.id} onClick={() => router.push(`/dashboard/transactions/${e.txnId}?from=ledger`)}
-                  className="grid px-4 py-2.5 border-b last:border-b-0 items-center cursor-pointer active:opacity-70"
-                  style={{ gridTemplateColumns: '3fr 2fr 2fr 2fr', borderColor: 'var(--border)' }}>
-                  <div>
-                    <p className="text-xs font-medium" style={{ color: 'var(--text)' }}>{e.description || '（内容なし）'}</p>
-                    <p className="text-xs" style={{ color: 'var(--text3)' }}>{e.date}</p>
-                  </div>
-                  <span className="text-xs" style={{ color: e.debit_amount > 0 ? 'var(--text)' : 'var(--text3)' }}>
-                    {e.debit_amount > 0 ? `¥${e.debit_amount.toLocaleString()}` : '—'}
-                  </span>
-                  <span className="text-xs" style={{ color: e.credit_amount > 0 ? 'var(--accent)' : 'var(--text3)' }}>
-                    {e.credit_amount > 0 ? `¥${e.credit_amount.toLocaleString()}` : '—'}
-                  </span>
-                  <span className="text-xs font-medium" style={{ color: e.balance >= 0 ? 'var(--text)' : 'var(--text2)' }}>
-                    ¥{e.balance.toLocaleString()}
-                  </span>
-                </div>
-              ))}
-            </div>
+                {groups.length === 0 ? (
+                  <tr><td colSpan={6} className="text-sm text-center py-6" style={{ color: 'var(--text3)' }}>この期間の仕訳はありません</td></tr>
+                ) : groups.map((g, gi) => {
+                  const isMulti = g.entries.length > 1
+                  const isOpen = expandedKey === g.key
+                  const rowBg = gi % 2 === 1 ? 'var(--bg2)' : 'transparent'
+                  const td = (extra = '') => `text-xs px-3 py-2 border-t border-l truncate ${extra}`
+                  const tdStyle = { borderColor: 'var(--border)' as const }
+                  return (
+                    <Fragment key={g.key}>
+                      <tr
+                        onClick={() => isMulti ? setExpandedKey(isOpen ? null : g.key) : router.push(`/dashboard/transactions/${g.entries[0].txnId}?from=ledger`)}
+                        className="cursor-pointer" style={{ backgroundColor: rowBg }}>
+                        <td className={td()} style={{ ...tdStyle, borderLeft: 'none', color: 'var(--text3)' }}>{g.date.slice(5).replace('-', '/')}</td>
+                        <td className={td()} style={{ ...tdStyle, color: 'var(--text2)' }}>{g.counterpart || '（複数）'}</td>
+                        <td className={td()} style={{ ...tdStyle, color: 'var(--text)' }}>
+                          {g.description || '（内容なし）'}
+                          {isMulti && <span className="ml-1" style={{ color: 'var(--text3)' }}>×{g.entries.length}件{isOpen ? '▲' : '▼'}</span>}
+                        </td>
+                        <td className={`${td()} text-right tabular-nums`} style={{ ...tdStyle, color: g.debit_amount > 0 ? 'var(--text)' : 'var(--text3)' }}>
+                          {g.debit_amount > 0 ? `¥${g.debit_amount.toLocaleString()}` : '—'}
+                        </td>
+                        <td className={`${td()} text-right tabular-nums`} style={{ ...tdStyle, color: g.credit_amount > 0 ? 'var(--accent)' : 'var(--text3)' }}>
+                          {g.credit_amount > 0 ? `¥${g.credit_amount.toLocaleString()}` : '—'}
+                        </td>
+                        <td className={`${td()} text-right tabular-nums font-medium`} style={{ ...tdStyle, color: g.balance < 0 ? NEGATIVE : 'var(--text)' }}>
+                          ¥{g.balance.toLocaleString()}
+                        </td>
+                      </tr>
+                      {isMulti && isOpen && g.entries.map(e => (
+                        <tr key={e.id} onClick={() => router.push(`/dashboard/transactions/${e.txnId}?from=ledger`)}
+                          className="cursor-pointer" style={{ backgroundColor: 'var(--bg3)' }}>
+                          <td className={td()} style={{ ...tdStyle, borderLeft: 'none' }} />
+                          <td className={td()} style={{ ...tdStyle, color: 'var(--text3)' }}>{e.counterpart || ''}</td>
+                          <td className={td()} style={{ ...tdStyle, color: 'var(--text3)' }}>{e.memo || '—'}</td>
+                          <td className={`${td()} text-right tabular-nums`} style={{ ...tdStyle, color: 'var(--text3)' }}>
+                            {e.debit_amount > 0 ? `¥${e.debit_amount.toLocaleString()}` : '—'}
+                          </td>
+                          <td className={`${td()} text-right tabular-nums`} style={{ ...tdStyle, color: 'var(--text3)' }}>
+                            {e.credit_amount > 0 ? `¥${e.credit_amount.toLocaleString()}` : '—'}
+                          </td>
+                          <td className={`${td()} text-right tabular-nums`} style={{ ...tdStyle, color: 'var(--text3)' }}>—</td>
+                        </tr>
+                      ))}
+                    </Fragment>
+                  )
+                })}
 
-            {/* 合計 */}
-            {entries.length > 0 && (
-              <div className="grid px-4 py-3 border-t" style={{ gridTemplateColumns: '3fr 2fr 2fr 2fr', borderColor: 'var(--border)', backgroundColor: 'var(--bg3)' }}>
-                <span className="text-xs font-bold" style={{ color: 'var(--text)' }}>合計</span>
-                <span className="text-xs font-bold" style={{ color: 'var(--text)' }}>¥{totalDebit.toLocaleString()}</span>
-                <span className="text-xs font-bold" style={{ color: 'var(--accent)' }}>¥{totalCredit.toLocaleString()}</span>
-                <span className="text-xs font-bold" style={{ color: 'var(--text)' }}>¥{(totalDebit - totalCredit).toLocaleString()}</span>
-              </div>
-            )}
+                {/* 合計 */}
+                {entries.length > 0 && (
+                  <tr style={{ backgroundColor: 'var(--bg3)' }}>
+                    <td className="text-xs px-3 py-2.5 border-t font-bold" colSpan={3} style={{ borderColor: 'var(--border)', borderLeft: 'none', color: 'var(--text)' }}>合計 ／ 次期繰越</td>
+                    <td className="text-xs px-3 py-2.5 border-t border-l text-right tabular-nums font-bold" style={{ borderColor: 'var(--border)', color: 'var(--text)' }}>¥{totalDebit.toLocaleString()}</td>
+                    <td className="text-xs px-3 py-2.5 border-t border-l text-right tabular-nums font-bold" style={{ borderColor: 'var(--border)', color: 'var(--accent)' }}>¥{totalCredit.toLocaleString()}</td>
+                    <td className="text-xs px-3 py-2.5 border-t border-l text-right tabular-nums font-bold" style={{ borderColor: 'var(--border)', color: (openingBalance + totalDebit - totalCredit) < 0 ? NEGATIVE : 'var(--text)' }}>
+                      ¥{(openingBalance + totalDebit - totalCredit).toLocaleString()}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
           </div>
         )}
       </main>

@@ -1,105 +1,270 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { useEffect, useState, Suspense } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { Page, Header } from '@/components/ui'
 import { useHousehold } from '@/lib/household'
+import { notifyDataChanged } from '@/lib/events'
+import { fetchAllRows } from '@/lib/fetchAll'
+import { fetchUnpaidDetails } from '@/lib/creditUnpaid'
+import { Bell, CreditCard as CreditCardIcon, Landmark } from 'lucide-react'
 
 type CreditCard = { id: string; name: string; account_id: string; closing_day: number | null; payment_day: number | null; debit_pm_id?: string | null }
 type BankAccount = { id: string; name: string; account_id: string }
 
 const fmt = (d: Date) => `${d.getMonth() + 1}/${d.getDate()}`
 const fmtFull = (d: Date) => `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`
+// date.toISOString()はUTCに変換されるため、日本時間などUTCより進んだタイムゾーンでは
+// ローカル日付の0時が前日にずれてしまう。ローカルの年月日をそのまま文字列化する
+const toDateStr = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
-// 締め済みで次回引き落とし待ちのサイクルを計算
+// 締め日=31（月末）のようなケースで、その月に存在しない日付にならないよう最終日にクランプする
+// （素の new Date(y, m, 31) は2月なら自動的に3月にずれてしまうため）
+function clampedDate(y: number, m: number, day: number): Date {
+  const lastDay = new Date(y, m + 1, 0).getDate()
+  return new Date(y, m, Math.min(day, lastDay))
+}
+
+function addDays(date: Date, n: number): Date {
+  const d = new Date(date)
+  d.setDate(d.getDate() + n)
+  return d
+}
+
+const dateKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+
+// 指定年の日本の祝日（固定祝日・ハッピーマンデー・春分秋分）をYYYY-MM-DD形式のSetで返す
+function getBaseHolidays(year: number): Set<string> {
+  const set = new Set<string>()
+  const add = (m: number, d: number) => set.add(dateKey(new Date(year, m - 1, d)))
+
+  add(1, 1)    // 元日
+  add(2, 11)   // 建国記念の日
+  if (year >= 2020) add(2, 23) // 天皇誕生日
+  add(4, 29)   // 昭和の日
+  add(5, 3)    // 憲法記念日
+  add(5, 4)    // みどりの日
+  add(5, 5)    // こどもの日
+  add(8, 11)   // 山の日
+  add(11, 3)   // 文化の日
+  add(11, 23)  // 勤労感謝の日
+
+  // ハッピーマンデー（第n月曜日）
+  const nthMonday = (month: number, n: number) => {
+    const dow = new Date(year, month - 1, 1).getDay()
+    return 1 + ((8 - dow) % 7) + (n - 1) * 7
+  }
+  add(1, nthMonday(1, 2))   // 成人の日
+  add(7, nthMonday(7, 3))   // 海の日
+  add(9, nthMonday(9, 3))   // 敬老の日
+  add(10, nthMonday(10, 2)) // スポーツの日
+
+  // 春分の日・秋分の日（近似式、1980〜2099年で有効）
+  add(3, Math.floor(20.8431 + 0.242194 * (year - 1980)) - Math.floor((year - 1980) / 4))
+  add(9, Math.floor(23.2488 + 0.242194 * (year - 1980)) - Math.floor((year - 1980) / 4))
+
+  return set
+}
+
+// 振替休日（祝日が日曜なら後の最初の非祝日を休日に）・国民の休日（祝日に前後を挟まれた平日）を加味した祝日セット
+function getHolidays(year: number): Set<string> {
+  const base = getBaseHolidays(year)
+  const result = new Set(base)
+
+  base.forEach(k => {
+    const d = new Date(k + 'T00:00:00')
+    if (d.getDay() !== 0) return
+    let next = addDays(d, 1)
+    while (result.has(dateKey(next))) next = addDays(next, 1)
+    result.add(dateKey(next))
+  })
+
+  for (let d = new Date(year, 0, 1); d.getFullYear() === year; d = addDays(d, 1)) {
+    if (d.getDay() === 0 || result.has(dateKey(d))) continue
+    if (result.has(dateKey(addDays(d, -1))) && result.has(dateKey(addDays(d, 1)))) result.add(dateKey(d))
+  }
+
+  return result
+}
+
+// 銀行休業日か（土日・祝日・振替休日・年末年始12/31〜1/3）
+function isBankHoliday(date: Date): boolean {
+  const m = date.getMonth() + 1
+  const d = date.getDate()
+  if ((m === 12 && d === 31) || (m === 1 && d <= 3)) return true
+  return getHolidays(date.getFullYear()).has(dateKey(date))
+}
+
+// 引き落とし日が土日・祝日・年末年始の場合、実際に銀行が営業している翌営業日にずらす
+function rollToBusinessDay(date: Date): Date {
+  let d = date
+  while (d.getDay() === 0 || d.getDay() === 6 || isBankHoliday(d)) {
+    d = addDays(d, 1)
+  }
+  return d
+}
+
+// 直近の引き落とし予定日（今日以降で最も近いpaymentDay）。引き落とし処理をして未払いが減れば、
+// 今日の日付が締め日を過ぎている場合は自動的に翌月分の日付になる
+function getNextPaymentDate(paymentDay: number) {
+  const today = new Date()
+  const y = today.getFullYear()
+  const m = today.getMonth()
+  const todayDateOnly = new Date(y, m, today.getDate())
+  const thisMonthPayment = clampedDate(y, m, paymentDay)
+  const paymentDate = rollToBusinessDay(todayDateOnly > thisMonthPayment ? clampedDate(y, m + 1, paymentDay) : thisMonthPayment)
+  return {
+    paymentLabel: fmtFull(paymentDate),
+    paymentDateStr: toDateStr(paymentDate),
+  }
+}
+
+// 直近で締まった、まだ支払っていないサイクル（＝次回の引き落とし対象になる期間）を計算
 function getPendingCycle(closingDay: number, paymentDay: number) {
   const today = new Date()
   const y = today.getFullYear()
   const m = today.getMonth()
+  const todayDateOnly = new Date(y, m, today.getDate())
+  const closingThisMonth = clampedDate(y, m, closingDay)
 
-  const closingThisMonth = new Date(y, m, closingDay)
-
-  let cycleStart: Date, cycleEnd: Date, paymentDate: Date
-
-  if (today <= closingThisMonth) {
-    // 締め日前 → 先々月締め+1 〜 先月締め が引き落とし待ち、今月paymentDayに引き落とし
-    cycleEnd = new Date(y, m - 1, closingDay)
-    cycleStart = new Date(y, m - 2, closingDay + 1)
-    paymentDate = new Date(y, m, paymentDay)
-  } else {
-    // 締め日後 → 先月締め+1 〜 今月締め が引き落とし待ち、翌月paymentDayに引き落とし
-    cycleEnd = closingThisMonth
-    cycleStart = new Date(y, m - 1, closingDay + 1)
-    paymentDate = new Date(y, m + 1, paymentDay)
-  }
+  // 今月の締め日を過ぎている、またはちょうど締め日なら今月の締めが対象、まだなら先月の締めが対象
+  const cycleEnd = todayDateOnly >= closingThisMonth ? closingThisMonth : clampedDate(y, m - 1, closingDay)
+  const cycleStart = addDays(clampedDate(cycleEnd.getFullYear(), cycleEnd.getMonth() - 1, closingDay), 1)
+  const { paymentLabel, paymentDateStr } = getNextPaymentDate(paymentDay)
 
   return {
     periodLabel: `${fmt(cycleStart)} 〜 ${fmt(cycleEnd)}`,
-    paymentLabel: fmtFull(paymentDate),
-    cycleStartStr: cycleStart.toISOString().slice(0, 10),
-    cycleEndStr: cycleEnd.toISOString().slice(0, 10),
-    paymentDateStr: paymentDate.toISOString().slice(0, 10),
+    paymentLabel,
+    cycleStartStr: toDateStr(cycleStart),
+    cycleEndStr: toDateStr(cycleEnd),
+    paymentDateStr,
   }
 }
 
-// 現在進行中のサイクルを計算
-function getBillingCycle(closingDay: number, paymentDay: number) {
+// 現在進行中（まだ締まっていない）サイクル。引き落としは次回引き落としのさらに次になる
+function getOpenCycle(closingDay: number, paymentDay: number) {
   const today = new Date()
   const y = today.getFullYear()
   const m = today.getMonth()
-
-  const closingThisMonth = new Date(y, m, closingDay)
+  const todayDateOnly = new Date(y, m, today.getDate())
+  const closingThisMonth = clampedDate(y, m, closingDay)
 
   let cycleStart: Date, cycleEnd: Date, paymentDate: Date
 
-  if (today <= closingThisMonth) {
+  if (todayDateOnly < closingThisMonth) {
     cycleEnd = closingThisMonth
-    cycleStart = new Date(y, m - 1, closingDay + 1)
-    paymentDate = new Date(y, m + 1, paymentDay)
+    cycleStart = addDays(clampedDate(y, m - 1, closingDay), 1)
+    paymentDate = clampedDate(y, m + 1, paymentDay)
   } else {
-    cycleStart = new Date(y, m, closingDay + 1)
-    cycleEnd = new Date(y, m + 1, closingDay)
-    paymentDate = new Date(y, m + 2, paymentDay)
+    cycleStart = addDays(closingThisMonth, 1)
+    cycleEnd = clampedDate(y, m + 1, closingDay)
+    paymentDate = clampedDate(y, m + 2, paymentDay)
   }
+  paymentDate = rollToBusinessDay(paymentDate)
 
   return {
     periodLabel: `${fmt(cycleStart)} 〜 ${fmt(cycleEnd)}`,
     paymentLabel: fmtFull(paymentDate),
-    cycleStartStr: cycleStart.toISOString().slice(0, 10),
-    cycleEndStr: cycleEnd.toISOString().slice(0, 10),
-    paymentDateStr: paymentDate.toISOString().slice(0, 10),
+    cycleStartStr: toDateStr(cycleStart),
+    cycleEndStr: toDateStr(cycleEnd),
+    paymentDateStr: toDateStr(paymentDate),
   }
 }
 
-function CardCycleInfo({ c, card, pendingBalances, cycleBalances }: {
-  c: ReturnType<typeof getBillingCycle>
-  card: CreditCard
-  pendingBalances: Record<string, number>
-  cycleBalances: Record<string, number>
+type PendingDetail = { key: string; txnId: string; date: string; description: string; amount: number }
+
+function DetailList({ details, detailLoading, onDetailClick }: {
+  details: PendingDetail[]
+  detailLoading: boolean
+  onDetailClick: (txnId: string) => void
 }) {
-  const pending = card.closing_day && card.payment_day ? getPendingCycle(card.closing_day, card.payment_day) : null
-  const pendingAmt = pendingBalances[card.id] ?? 0
+  return (
+    <div style={{ backgroundColor: 'var(--bg2)', borderTop: '1px solid var(--border)' }}>
+      {detailLoading ? (
+        <p className="text-xs text-center py-3" style={{ color: 'var(--text3)' }}>読み込み中...</p>
+      ) : details.length === 0 ? (
+        <p className="text-xs text-center py-3" style={{ color: 'var(--text3)' }}>明細なし</p>
+      ) : details.map(d => (
+        <div key={d.key} onClick={() => onDetailClick(d.txnId)}
+          className="flex justify-between items-center px-3 py-2 border-t cursor-pointer active:opacity-70"
+          style={{ borderColor: 'var(--border)' }}>
+          <div className="min-w-0">
+            <p className="text-xs font-medium truncate" style={{ color: 'var(--text)' }}>{d.description || '（内容なし）'}</p>
+            <p className="text-xs" style={{ color: 'var(--text3)' }}>{d.date}</p>
+          </div>
+          <p className="text-xs font-medium shrink-0 ml-2" style={{ color: 'var(--text2)' }}>¥{d.amount.toLocaleString()}</p>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function CardCycleInfo({ pending, open, card, pendingCycleBalances, openCycleBalances, latestCycleOnlyBalances,
+  pendingExpanded, onTogglePending, pendingDetails, pendingDetailLoading,
+  openExpanded, onToggleOpen, openDetails, openDetailLoading,
+  onDetailClick }: {
+  pending: ReturnType<typeof getPendingCycle>
+  open: ReturnType<typeof getOpenCycle>
+  card: CreditCard
+  pendingCycleBalances: Record<string, number>
+  openCycleBalances: Record<string, number>
+  latestCycleOnlyBalances: Record<string, number>
+  pendingExpanded: boolean
+  onTogglePending: () => void
+  pendingDetails: PendingDetail[]
+  pendingDetailLoading: boolean
+  openExpanded: boolean
+  onToggleOpen: () => void
+  openDetails: PendingDetail[]
+  openDetailLoading: boolean
+  onDetailClick: (txnId: string) => void
+}) {
+  const pendingAmt = pendingCycleBalances[card.id] ?? 0
+  const openAmt = openCycleBalances[card.id] ?? 0
+  const latestOnlyAmt = latestCycleOnlyBalances[card.id] ?? 0
+  const carryOverAmt = Math.max(0, pendingAmt - latestOnlyAmt)
   return (
     <div className="flex flex-col gap-3">
-      {pending && (
-        <div className="rounded-xl p-3 border" style={{ backgroundColor: 'var(--bg3)', borderColor: pendingAmt > 0 ? '#f87171' : 'var(--border)' }}>
+      <div className="rounded-xl border overflow-hidden" style={{ borderColor: pendingAmt > 0 ? '#f87171' : 'var(--border)' }}>
+        <div
+          onClick={pendingAmt > 0 ? onTogglePending : undefined}
+          className="p-3"
+          style={{ backgroundColor: 'var(--bg3)', cursor: pendingAmt > 0 ? 'pointer' : 'default' }}
+        >
           <div className="flex items-center justify-between mb-1">
-            <span className="text-xs font-semibold" style={{ color: pendingAmt > 0 ? '#f87171' : 'var(--text3)' }}>
-              🔔 引き落とし予定
+            <span className="text-xs font-semibold flex items-center gap-1" style={{ color: pendingAmt > 0 ? '#f87171' : 'var(--text3)' }}>
+              <Bell size={13} />引き落とし予定（{pending.periodLabel}）
+              {pendingAmt > 0 && <span className="text-[10px]">{pendingExpanded ? '▲' : '▼'}</span>}
             </span>
             <span className="text-base font-bold" style={{ color: pendingAmt > 0 ? '#f87171' : 'var(--text3)' }}>
               ¥{pendingAmt.toLocaleString()}
             </span>
           </div>
           <span className="text-xs" style={{ color: 'var(--text3)' }}>
-            {pending.periodLabel}分 → {pending.paymentLabel}
+            → {pending.paymentLabel}
           </span>
+          {carryOverAmt > 0 && (
+            <p className="text-xs mt-1" style={{ color: '#92400e' }}>
+              ⚠ 前回までの未払い分 ¥{carryOverAmt.toLocaleString()} を含みます
+            </p>
+          )}
         </div>
-      )}
-      <div className="flex justify-between items-center">
-        <span className="text-xs" style={{ color: 'var(--text3)' }}>今サイクル（{c.periodLabel}）</span>
-        <span className="text-sm font-medium" style={{ color: 'var(--text2)' }}>¥{(cycleBalances[card.id] ?? 0).toLocaleString()}</span>
+        {pendingExpanded && <DetailList details={pendingDetails} detailLoading={pendingDetailLoading} onDetailClick={onDetailClick} />}
+      </div>
+      <div className="rounded-xl border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
+        <div
+          onClick={openAmt > 0 ? onToggleOpen : undefined}
+          className="p-3 flex justify-between items-center"
+          style={{ cursor: openAmt > 0 ? 'pointer' : 'default' }}
+        >
+          <span className="text-xs flex items-center gap-1" style={{ color: 'var(--text3)' }}>
+            今サイクル（{open.periodLabel}）
+            {openAmt > 0 && <span className="text-[10px]">{openExpanded ? '▲' : '▼'}</span>}
+          </span>
+          <span className="text-sm font-medium" style={{ color: 'var(--text2)' }}>¥{openAmt.toLocaleString()}</span>
+        </div>
+        {openExpanded && <DetailList details={openDetails} detailLoading={openDetailLoading} onDetailClick={onDetailClick} />}
       </div>
       <div className="text-xs" style={{ color: 'var(--text3)' }}>
         毎月{card.closing_day}日締め / 翌月{card.payment_day}日払い
@@ -109,19 +274,64 @@ function CardCycleInfo({ c, card, pendingBalances, cycleBalances }: {
 }
 
 export default function CreditPaymentPage() {
+  return <Suspense><CreditPaymentContent /></Suspense>
+}
+
+function CreditPaymentContent() {
   const router = useRouter()
+  const searchParams = useSearchParams()
+  const highlightCardId = searchParams.get('card')
   const { householdId } = useHousehold()
   const [cards, setCards] = useState<CreditCard[]>([])
   const [bankAccounts, setBankAccounts] = useState<BankAccount[]>([])
   const [balances, setBalances] = useState<Record<string, number>>({})
-  const [pendingBalances, setPendingBalances] = useState<Record<string, number>>({}) // 締め済み引き落とし待ち
-  const [cycleBalances, setCycleBalances] = useState<Record<string, number>>({}) // 今サイクル進行中
+  const [pendingCycleBalances, setPendingCycleBalances] = useState<Record<string, number>>({}) // 次回引き落とし対象（繰り越し含む未払い全部）
+  const [openCycleBalances, setOpenCycleBalances] = useState<Record<string, number>>({}) // 現在進行中のサイクル
+  const [latestCycleOnlyBalances, setLatestCycleOnlyBalances] = useState<Record<string, number>>({}) // 直近1サイクルだけの金額（繰り越しの有無を判定する比較用）
   const [selectedCardId, setSelectedCardId] = useState('')
   const [selectedBankPmId, setSelectedBankPmId] = useState('')
   const [amount, setAmount] = useState('')
   const [date, setDate] = useState('')
   const [loading, setLoading] = useState(false)
   const [success, setSuccess] = useState(false)
+  // キーは `${cardId}:pending` / `${cardId}:open` の形式（同じカードでも引き落とし予定と今サイクルを別々に開閉できるように）
+  const [expandedKey, setExpandedKey] = useState<string | null>(null)
+  const [detailsByKey, setDetailsByKey] = useState<Record<string, PendingDetail[]>>({})
+  const [detailLoadingKey, setDetailLoadingKey] = useState<string | null>(null)
+
+  const toggleDetail = async (key: string, accountId: string, startDate: string, endDate: string) => {
+    if (expandedKey === key) { setExpandedKey(null); return }
+    setExpandedKey(key)
+    if (detailsByKey[key]) return // 取得済みならキャッシュを使う
+    setDetailLoadingKey(key)
+    // 引き落とし予定の明細は、支払い済みを除いた「未払い分だけ」を出す
+    if (key.endsWith(':pending')) {
+      const unpaid = await fetchUnpaidDetails(accountId, endDate)
+      setDetailsByKey(prev => ({ ...prev, [key]: unpaid }))
+      setDetailLoadingKey(null)
+      return
+    }
+    const { data } = await supabase
+      .from('journal_entries')
+      .select('credit_amount, transactions!inner(id, date, description)')
+      .eq('account_id', accountId)
+      .gt('credit_amount', 0)
+      .gte('transactions.date', startDate)
+      .lte('transactions.date', endDate)
+      .order('transactions(date)', { ascending: false })
+    if (data) {
+      const map: Record<string, PendingDetail> = {}
+      const order: string[] = []
+      data.forEach((e: any) => {
+        const txnId = e.transactions?.id ?? ''
+        const mapKey = `${e.transactions?.date}|||${e.transactions?.description}`
+        if (!map[mapKey]) { map[mapKey] = { key: mapKey, txnId, date: e.transactions?.date ?? '', description: e.transactions?.description ?? '', amount: 0 }; order.push(mapKey) }
+        map[mapKey].amount += e.credit_amount ?? 0
+      })
+      setDetailsByKey(prev => ({ ...prev, [key]: order.map(k => map[k]) }))
+    }
+    setDetailLoadingKey(null)
+  }
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -129,6 +339,41 @@ export default function CreditPaymentPage() {
       else fetchData()
     })
   }, [router])
+
+  // 引き落とし処理フォームでカードを選ぶと、金額・引き落とし日・引き落とし口座を自動セットする
+  const selectCard = (cardId: string) => {
+    setSelectedCardId(cardId)
+    const card = cards.find(c => c.id === cardId)
+    // 次回引き落とし対象サイクルの金額を自動入力（締め日・支払日が未設定なら未払い合計を使う）
+    setAmount(String((card?.closing_day && card?.payment_day ? pendingCycleBalances[cardId] : balances[cardId]) ?? ''))
+    // 直近の引き落とし予定日を自動セット（実際に払った日と違う場合は変更してください）
+    if (card?.payment_day) {
+      setDate(getNextPaymentDate(card.payment_day).paymentDateStr)
+    } else {
+      setDate(toDateStr(new Date()))
+    }
+    // 引き落とし口座を自動セット
+    if (card?.debit_pm_id) setSelectedBankPmId(card.debit_pm_id)
+  }
+
+  // ホーム画面の通知から ?card=<id> 付きで来た場合、そのカードを引き落とし処理フォームに自動セットし、
+  // 明細も自動で開いてすぐ登録できるようにする
+  // （残高計算（dataReady）が終わる前に実行すると金額が0円で入ってしまうため、両方揃うまで待つ）
+  const [autoExpanded, setAutoExpanded] = useState(false)
+  const [dataReady, setDataReady] = useState(false)
+  useEffect(() => {
+    if (autoExpanded || !highlightCardId || cards.length === 0 || !dataReady) return
+    const card = cards.find(c => c.id === highlightCardId)
+    if (card && card.closing_day && card.payment_day) {
+      selectCard(card.id)
+      const pending = getPendingCycle(card.closing_day, card.payment_day)
+      toggleDetail(`${card.id}:pending`, card.account_id, pending.cycleStartStr, pending.cycleEndStr)
+      setAutoExpanded(true)
+      setTimeout(() => {
+        document.getElementById(`card-${card.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      }, 100)
+    }
+  }, [cards, highlightCardId, autoExpanded, dataReady])
 
   const fetchData = async () => {
     const { data: pms } = await supabase.from('payment_methods').select('*, accounts(id, name)').order('created_at')
@@ -139,23 +384,28 @@ export default function CreditPaymentPage() {
       closing_day: p.closing_day, payment_day: p.payment_day, debit_pm_id: p.debit_pm_id,
     }))
     setCards(creditCards)
-    setBankAccounts(pms.filter((p: any) => ['bank', 'emoney', 'cash'].includes(p.kind)).map((p: any) => ({
+    setBankAccounts(pms.filter((p: any) => ['bank', 'emoney', 'cash', 'other'].includes(p.kind)).map((p: any) => ({
       id: p.id, name: p.name, account_id: p.accounts?.id,
     })))
 
     // 全仕訳を取得して残高計算
-    const { data: entries } = await supabase
+    const entries = await fetchAllRows(() => supabase
       .from('journal_entries')
       .select('debit_amount, credit_amount, account_id, transactions!inner(date)')
+      .order('id'))
 
     if (entries) {
+      const today = new Date()
+      const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
       const totalBal: Record<string, number> = {}
       const pendingBal: Record<string, number> = {}
-      const cycleBal: Record<string, number> = {}
+      const openBal: Record<string, number> = {}
+      const latestCycleOnlyBal: Record<string, number> = {}
 
       creditCards.forEach(card => {
         if (!card.account_id) return
-        const cardEntries = entries.filter((e: any) => e.account_id === card.account_id)
+        // 未来日付で登録された引き落とし予定は、その日が来るまで残高に反映しない（貸借対照表と一致させる）
+        const cardEntries = entries.filter((e: any) => e.account_id === card.account_id && (e.transactions?.date ?? '') <= todayStr)
 
         // 累計残高（全期間: 未払い合計）
         const cr = cardEntries.reduce((s: number, e: any) => s + (e.credit_amount ?? 0), 0)
@@ -163,33 +413,41 @@ export default function CreditPaymentPage() {
         totalBal[card.id] = Math.max(0, cr - dr)
 
         if (card.closing_day && card.payment_day) {
-          // 締め済み・引き落とし待ちサイクル
+          // 現在進行中（まだ締まっていない）サイクルの利用額
+          const open = getOpenCycle(card.closing_day, card.payment_day)
+          const openEntries = cardEntries.filter((e: any) => {
+            const d = e.transactions?.date ?? ''
+            return d >= open.cycleStartStr && d <= open.cycleEndStr && (e.credit_amount ?? 0) > 0
+          })
+          openBal[card.id] = openEntries.reduce((s: number, e: any) => s + e.credit_amount, 0)
+
+          // 「引き落とし予定」は、未払い合計から現在進行中（まだ締まっていない）サイクル分を除いた金額にする。
+          // 直近1サイクルだけを見て計算すると、引き落とし登録を忘れたまま次のサイクルに入ったときに
+          // 「次回分の金額」にすり替わって、前のサイクルの未払い分が画面から消えてしまうため、
+          // 締まっている分はすべて合算して表示する（繰り越しがあれば自動的に含まれる）
+          pendingBal[card.id] = Math.max(0, totalBal[card.id] - openBal[card.id])
+
+          // 繰り越しがあるかどうかの表示判定用に、直近1サイクル分だけの金額も別途計算しておく
           const pending = getPendingCycle(card.closing_day, card.payment_day)
-          const pendingEntries = cardEntries.filter((e: any) => {
+          const latestCycleEntries = cardEntries.filter((e: any) => {
             const d = e.transactions?.date ?? ''
             return d >= pending.cycleStartStr && d <= pending.cycleEndStr && (e.credit_amount ?? 0) > 0
           })
-          pendingBal[card.id] = pendingEntries.reduce((s: number, e: any) => s + e.credit_amount, 0)
-
-          // 今の締めサイクル内の支出（進行中）
-          const cycle = getBillingCycle(card.closing_day, card.payment_day)
-          const cycleEntries = cardEntries.filter((e: any) => {
-            const d = e.transactions?.date ?? ''
-            return d >= cycle.cycleStartStr && d <= cycle.cycleEndStr && (e.credit_amount ?? 0) > 0
-          })
-          cycleBal[card.id] = cycleEntries.reduce((s: number, e: any) => s + e.credit_amount, 0)
+          latestCycleOnlyBal[card.id] = latestCycleEntries.reduce((s: number, e: any) => s + e.credit_amount, 0)
         }
       })
       setBalances(totalBal)
-      setPendingBalances(pendingBal)
-      setCycleBalances(cycleBal)
+      setPendingCycleBalances(pendingBal)
+      setOpenCycleBalances(openBal)
+      setLatestCycleOnlyBalances(latestCycleOnlyBal)
+      setDataReady(true)
     }
   }
 
   const selectedCard = cards.find(c => c.id === selectedCardId)
   const selectedBankPm = bankAccounts.find(b => b.id === selectedBankPmId)
   const cycle = selectedCard?.closing_day && selectedCard?.payment_day
-    ? getBillingCycle(selectedCard.closing_day, selectedCard.payment_day) : null
+    ? getPendingCycle(selectedCard.closing_day, selectedCard.payment_day) : null
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -212,6 +470,7 @@ export default function CreditPaymentPage() {
       setSuccess(true)
       setAmount('')
       fetchData()
+      notifyDataChanged()
     }
     setLoading(false)
   }
@@ -219,7 +478,7 @@ export default function CreditPaymentPage() {
   return (
     <Page>
       <Header title="クレカ引き落とし" backPath="/dashboard" />
-      <main className="max-w-lg mx-auto p-4 flex flex-col gap-4">
+      <main className="max-w-lg md:max-w-3xl mx-auto p-4 flex flex-col gap-4">
 
         {success && (
           <div className="rounded-2xl border p-4 text-center" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--accent)' }}>
@@ -228,69 +487,15 @@ export default function CreditPaymentPage() {
           </div>
         )}
 
-        {/* カードごとの締め情報 */}
-        {cards.map(card => {
-          const c = card.closing_day && card.payment_day
-            ? getBillingCycle(card.closing_day, card.payment_day) : null
-          const debitBankName = card.debit_pm_id
-            ? (bankAccounts.find(b => b.id === card.debit_pm_id)?.name ?? null) : null
-          return (
-            <div key={card.id} className="rounded-2xl border p-4" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
-              <div className="flex items-center justify-between mb-3">
-                <div>
-                  <p className="font-medium text-sm" style={{ color: 'var(--text)' }}>💳 {card.name}</p>
-                  {debitBankName && <p className="text-xs" style={{ color: 'var(--text3)' }}>🏦 {debitBankName}</p>}
-                </div>
-                <span className="text-lg font-bold" style={{ color: 'var(--text)' }}>
-                  ¥{(balances[card.id] ?? 0).toLocaleString()}
-                </span>
-              </div>
-              {c ? (
-                <CardCycleInfo
-                  c={c}
-                  card={card}
-                  pendingBalances={pendingBalances}
-                  cycleBalances={cycleBalances}
-                />
-              ) : (
-                <p className="text-xs" style={{ color: 'var(--text3)' }}>設定から締め日・引き落とし日を設定してください</p>
-              )}
-            </div>
-          )
-        })}
-
-        {cards.length === 0 && (
-          <div className="rounded-2xl border p-6 text-center" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
-            <p className="text-sm" style={{ color: 'var(--text3)' }}>クレジットカードがありません</p>
-            <p className="text-xs mt-1" style={{ color: 'var(--text3)' }}>設定 → 支払い方法 から追加してください</p>
-          </div>
-        )}
-
         {/* 引き落とし処理フォーム */}
         {cards.length > 0 && (
-          <form onSubmit={handleSubmit} className="rounded-2xl border p-4 flex flex-col gap-4"
+          <form onSubmit={handleSubmit} className="rounded-2xl border p-4 flex flex-col gap-4 md:max-w-lg md:mx-auto w-full"
             style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
             <p className="text-xs font-medium" style={{ color: 'var(--text2)' }}>引き落とし処理</p>
 
             <div>
               <label className="block text-xs mb-1.5" style={{ color: 'var(--text3)' }}>クレジットカード</label>
-              <select value={selectedCardId} onChange={e => {
-                const cardId = e.target.value
-                setSelectedCardId(cardId)
-                // 引き落とし予定額（締め済みサイクル）を自動入力、なければ未払い合計
-                const pendingAmt = pendingBalances[cardId]
-                const totalAmt = balances[cardId]
-                setAmount(String(pendingAmt && pendingAmt > 0 ? pendingAmt : totalAmt ?? ''))
-                // 次回引き落とし日を自動セット
-                const card = cards.find(c => c.id === cardId)
-                if (card?.closing_day && card?.payment_day) {
-                  setDate(getBillingCycle(card.closing_day, card.payment_day).paymentDateStr)
-                } else {
-                  setDate(new Date().toISOString().slice(0, 10))
-                }
-                // 引き落とし口座を自動セット
-                if (card?.debit_pm_id) setSelectedBankPmId(card.debit_pm_id)
-              }}
+              <select value={selectedCardId} onChange={e => selectCard(e.target.value)}
                 className="w-full rounded-xl border px-3 py-2.5 text-sm outline-none"
                 style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: 'var(--text)' }}>
                 <option value="">選択してください</option>
@@ -304,6 +509,13 @@ export default function CreditPaymentPage() {
                 <p style={{ color: 'var(--text3)' }}>引き落とし予定：{cycle.paymentLabel}</p>
               </div>
             )}
+
+            <div>
+              <label className="block text-xs mb-1.5" style={{ color: 'var(--text3)' }}>引き落とし日</label>
+              <input type="date" value={date} onChange={e => setDate(e.target.value)}
+                className="w-full min-w-0 rounded-xl border px-3 py-2.5 text-sm outline-none"
+                style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: 'var(--text)', boxSizing: 'border-box' }} />
+            </div>
 
             <div>
               <label className="block text-xs mb-1.5" style={{ color: 'var(--text3)' }}>引き落とし口座</label>
@@ -332,6 +544,62 @@ export default function CreditPaymentPage() {
               {loading ? '処理中...' : '引き落とし仕訳を登録'}
             </button>
           </form>
+        )}
+
+        {/* カードごとの締め情報 */}
+        <div className="flex flex-col gap-4 md:grid md:grid-cols-2 md:items-start">
+        {cards.map(card => {
+          const pending = card.closing_day && card.payment_day
+            ? getPendingCycle(card.closing_day, card.payment_day) : null
+          const open = card.closing_day && card.payment_day
+            ? getOpenCycle(card.closing_day, card.payment_day) : null
+          const debitBankName = card.debit_pm_id
+            ? (bankAccounts.find(b => b.id === card.debit_pm_id)?.name ?? null) : null
+          return (
+            <div key={card.id} id={`card-${card.id}`} className="rounded-2xl border p-4"
+              style={{ backgroundColor: 'var(--bg2)', borderColor: card.id === highlightCardId ? 'var(--accent)' : 'var(--border)' }}>
+              <div className="flex items-center justify-between mb-3">
+                <div>
+                  <p className="font-medium text-sm flex items-center gap-1.5" style={{ color: 'var(--text)' }}><CreditCardIcon size={15} />{card.name}</p>
+                  {debitBankName && <p className="text-xs flex items-center gap-1" style={{ color: 'var(--text3)' }}><Landmark size={11} />{debitBankName}</p>}
+                </div>
+                <span className="text-lg font-bold" style={{ color: 'var(--text)' }}>
+                  ¥{(balances[card.id] ?? 0).toLocaleString()}
+                </span>
+              </div>
+              {/* 引き落とし予定は繰り越し分も合算して表示しているため、明細も直近1サイクルだけでなく
+                  未払いが始まった可能性のある期間すべて（開始日は十分古い日付）から取得する */}
+              {pending && open ? (
+                <CardCycleInfo
+                  pending={pending}
+                  open={open}
+                  card={card}
+                  pendingCycleBalances={pendingCycleBalances}
+                  openCycleBalances={openCycleBalances}
+                  latestCycleOnlyBalances={latestCycleOnlyBalances}
+                  pendingExpanded={expandedKey === `${card.id}:pending`}
+                  onTogglePending={() => toggleDetail(`${card.id}:pending`, card.account_id, '2000-01-01', pending.cycleEndStr)}
+                  pendingDetails={detailsByKey[`${card.id}:pending`] ?? []}
+                  pendingDetailLoading={detailLoadingKey === `${card.id}:pending`}
+                  openExpanded={expandedKey === `${card.id}:open`}
+                  onToggleOpen={() => toggleDetail(`${card.id}:open`, card.account_id, open.cycleStartStr, open.cycleEndStr)}
+                  openDetails={detailsByKey[`${card.id}:open`] ?? []}
+                  openDetailLoading={detailLoadingKey === `${card.id}:open`}
+                  onDetailClick={(txnId) => router.push(`/dashboard/transactions/${txnId}?from=credit-payment&card=${card.id}`)}
+                />
+              ) : (
+                <p className="text-xs" style={{ color: 'var(--text3)' }}>設定から締め日・引き落とし日を設定してください</p>
+              )}
+            </div>
+          )
+        })}
+        </div>
+
+        {cards.length === 0 && (
+          <div className="rounded-2xl border p-6 text-center" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
+            <p className="text-sm" style={{ color: 'var(--text3)' }}>クレジットカードがありません</p>
+            <p className="text-xs mt-1" style={{ color: 'var(--text3)' }}>設定 → 支払い方法 から追加してください</p>
+          </div>
         )}
       </main>
     </Page>

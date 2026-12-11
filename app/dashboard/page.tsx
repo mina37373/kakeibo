@@ -4,9 +4,41 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { Page } from '@/components/ui'
+import { useTheme } from '@/lib/theme'
+import { CreditCard, Bell, Landmark, Settings } from 'lucide-react'
+import { CalendarWidget } from '@/components/CalendarWidget'
+import { CreditCardSummaryList } from '@/components/CreditCardSummary'
+import { DATA_CHANGED_EVENT } from '@/lib/events'
+import { monthEndStr } from '@/lib/date'
 
-type RecurringAlert = { id: string; name: string; amount: number; day_of_month: number; daysUntil: number; kind: 'recurring' | 'credit' }
-type CreditAlert = { id: string; name: string; paymentDay: number; daysUntil: number; estimatedAmount: number }
+type RecurringAlert = { id: string; name: string; amount: number; day_of_month: number; daysUntil: number; kind: 'recurring' | 'credit'; bankName?: string }
+type CreditAlert = { id: string; name: string; paymentDay: number; daysUntil: number; estimatedAmount: number; bankName?: string }
+type ExpenseSlice = { name: string; amount: number }
+
+// date.toISOString()はUTCに変換されるため、日本時間などUTCより進んだタイムゾーンでは
+// ローカル日付の0時が前日にずれてしまう。ローカルの年月日をそのまま文字列化する
+const toDateStr = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+
+// 締め日=31（月末）のようなケースで、その月に存在しない日付にならないよう最終日にクランプする
+function clampedDate(y: number, m: number, day: number): Date {
+  const lastDay = new Date(y, m + 1, 0).getDate()
+  return new Date(y, m, Math.min(day, lastDay))
+}
+
+function addDays(date: Date, n: number): Date {
+  const d = new Date(date)
+  d.setDate(d.getDate() + n)
+  return d
+}
+
+// テーマのアクセントカラーを起点に、被りのない色パレットを必要な数だけ生成する（analytics/page.tsxと同じ考え方）
+function buildPalette(accent: string, n: number): string[] {
+  const base = ['#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4', '#f97316', '#84cc16', '#6366f1', '#14b8a6', '#e11d48', '#0ea5e9', '#a855f7', '#22c55e', '#eab308', '#f43f5e', '#3b82f6', '#d946ef']
+  const filtered = base.filter(c => c.toLowerCase() !== accent.toLowerCase())
+  const colors: string[] = [accent]
+  for (let i = 0; colors.length < n; i++) colors.push(filtered[i % filtered.length])
+  return colors
+}
 
 export default function DashboardPage() {
   const router = useRouter()
@@ -15,19 +47,67 @@ export default function DashboardPage() {
   const [monthIncome, setMonthIncome] = useState(0)
   const [recurringAlerts, setRecurringAlerts] = useState<RecurringAlert[]>([])
   const [creditAlerts, setCreditAlerts] = useState<CreditAlert[]>([])
+  const [expenseBreakdown, setExpenseBreakdown] = useState<ExpenseSlice[]>([])
+  const { themeId } = useTheme()
+  const [accentColor, setAccentColor] = useState('#3b82f6')
+
+  useEffect(() => {
+    const color = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()
+    if (color) setAccentColor(color)
+  }, [themeId])
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (!session) router.push('/login')
-      else { setEmail(session.user.email ?? ''); fetchMonthTotal(); fetchRecurringAlerts(); fetchCreditAlerts() }
+      else { setEmail(session.user.email ?? ''); fetchMonthTotal(); fetchRecurringAlerts(); fetchCreditAlerts(); fetchExpenseBreakdown() }
     })
   }, [router])
 
+  // 他の画面で取引を入力してからホームに戻ってきたとき（アプリの切り替えから復帰したときも含む）に
+  // 収支の数字が古いままにならないよう、画面に戻るたびに再取得する
+  useEffect(() => {
+    const refresh = () => { fetchMonthTotal(); fetchRecurringAlerts(); fetchCreditAlerts(); fetchExpenseBreakdown() }
+    const onVisible = () => { if (document.visibilityState === 'visible') refresh() }
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener(DATA_CHANGED_EVENT, refresh)
+    return () => {
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener(DATA_CHANGED_EVENT, refresh)
+    }
+  }, [])
+
+  const fetchExpenseBreakdown = async () => {
+    const month = toDateStr(new Date()).slice(0, 7)
+    const { data } = await supabase
+      .from('journal_entries')
+      .select('debit_amount, accounts(name, type), transactions!inner(date)')
+      .gte('transactions.date', `${month}-01`)
+      .lte('transactions.date', monthEndStr(month))
+    if (data) {
+      const map: Record<string, number> = {}
+      for (const e of data as any[]) {
+        if (e.accounts?.type === 'expense' && e.debit_amount > 0) {
+          map[e.accounts.name] = (map[e.accounts.name] ?? 0) + e.debit_amount
+        }
+      }
+      const arr = Object.entries(map).map(([name, amount]) => ({ name, amount })).sort((a, b) => b.amount - a.amount)
+      setExpenseBreakdown(arr)
+    }
+  }
+
   const fetchRecurringAlerts = async () => {
-    const todayDate = new Date().getDate()
+    const todayFull = new Date()
+    const todayDate = todayFull.getDate()
+    // 今月に該当日がもう無い場合は来月の日数分ずれる。ここも月によって28〜31日と幅があるため、
+    // 単純に31日決め打ちにすると月によって1〜3日ずれてしまう
+    const daysInThisMonth = new Date(todayFull.getFullYear(), todayFull.getMonth() + 1, 0).getDate()
     const alertDays = Number(localStorage.getItem('alert_recurring_days') ?? 7)
-    const { data: pms } = await supabase.from('payment_methods').select('id, kind')
+    const { data: pms } = await supabase.from('payment_methods').select('id, name, kind')
     const bankIds = new Set((pms ?? []).filter((p: any) => p.kind === 'bank').map((p: any) => p.id))
+    const bankNameMap: Record<string, string> = {}
+    for (const p of pms ?? []) bankNameMap[p.id] = p.name
     const { data } = await supabase.from('recurring_transactions')
       .select('id, name, amount, day_of_month, payment_method_id').eq('is_active', true)
     if (data) {
@@ -35,8 +115,9 @@ export default function DashboardPage() {
         .filter((r: any) => bankIds.has(r.payment_method_id))
         .map((r: any) => ({
           ...r,
-          daysUntil: r.day_of_month >= todayDate ? r.day_of_month - todayDate : 31 - todayDate + r.day_of_month,
+          daysUntil: r.day_of_month >= todayDate ? r.day_of_month - todayDate : daysInThisMonth - todayDate + r.day_of_month,
           kind: 'recurring' as const,
+          bankName: bankNameMap[r.payment_method_id],
         }))
         .filter((r: any) => r.daysUntil <= alertDays)
         .sort((a: any, b: any) => a.daysUntil - b.daysUntil)
@@ -47,37 +128,46 @@ export default function DashboardPage() {
   const fetchCreditAlerts = async () => {
     const today = new Date()
     const todayDate = today.getDate()
+    const daysInThisMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate()
     const alertDays = Number(localStorage.getItem('alert_credit_days') ?? 7)
-    const { data: pms } = await supabase.from('payment_methods').select('id, name, kind, closing_day, payment_day')
+    const { data: pms } = await supabase.from('payment_methods').select('id, name, kind, closing_day, payment_day, debit_pm_id, accounts(id)')
+    const bankNameMap: Record<string, string> = {}
+    for (const p of pms ?? []) bankNameMap[p.id] = p.name
     const cards = (pms ?? []).filter((p: any) => p.kind === 'credit_card' && p.closing_day && p.payment_day)
     const alerts: CreditAlert[] = []
     for (const card of cards) {
-      const daysUntil = card.payment_day >= todayDate ? card.payment_day - todayDate : 31 - todayDate + card.payment_day
+      const daysUntil = card.payment_day >= todayDate ? card.payment_day - todayDate : daysInThisMonth - todayDate + card.payment_day
       if (daysUntil > alertDays) continue
-      // 前回締め日〜今回締め日の利用額を集計
-      const prevClosing = new Date(today.getFullYear(), today.getMonth() - 1, card.closing_day + 1)
-      const thisClosing = new Date(today.getFullYear(), today.getMonth(), card.closing_day)
-      const from = prevClosing.toISOString().slice(0, 10)
-      const to = thisClosing.toISOString().slice(0, 10)
+      // 次に引き落とされる対象サイクル（＝直近で締まった期間）の利用額を集計する。
+      // 「今月の締め日」をそのまま使うと、締め日がまだ来ていない場合に進行中サイクルを誤って対象にしてしまう
+      // （例: 締め日10日・支払日2日のカードは、9月2日の引き落とし対象は「7/11〜8/10」であって「8/11〜9/10」ではない）
+      const todayDateOnly = new Date(today.getFullYear(), today.getMonth(), today.getDate())
+      const closingThisMonth = clampedDate(today.getFullYear(), today.getMonth(), card.closing_day)
+      const cycleEnd = todayDateOnly >= closingThisMonth ? closingThisMonth : clampedDate(today.getFullYear(), today.getMonth() - 1, card.closing_day)
+      const cycleStart = addDays(clampedDate(cycleEnd.getFullYear(), cycleEnd.getMonth() - 1, card.closing_day), 1)
+      const from = toDateStr(cycleStart)
+      const to = toDateStr(cycleEnd)
+      const cardAccountId = (card as any).accounts?.id
       const { data: entries } = await supabase
         .from('journal_entries')
         .select('credit_amount, transactions!inner(date)')
-        .eq('account_id', card.id)
+        .eq('account_id', cardAccountId)
         .gte('transactions.date', from)
         .lte('transactions.date', to)
       const estimated = (entries ?? []).reduce((s: number, e: any) => s + (e.credit_amount ?? 0), 0)
-      alerts.push({ id: card.id, name: card.name, paymentDay: card.payment_day, daysUntil, estimatedAmount: estimated })
+      const bankName = card.debit_pm_id ? bankNameMap[card.debit_pm_id] : undefined
+      alerts.push({ id: card.id, name: card.name, paymentDay: card.payment_day, daysUntil, estimatedAmount: estimated, bankName })
     }
     setCreditAlerts(alerts.sort((a, b) => a.daysUntil - b.daysUntil))
   }
 
   const fetchMonthTotal = async () => {
-    const month = new Date().toISOString().slice(0, 7)
+    const month = toDateStr(new Date()).slice(0, 7)
     const { data } = await supabase
       .from('journal_entries')
       .select('debit_amount, credit_amount, accounts(type), transactions!inner(date)')
       .gte('transactions.date', `${month}-01`)
-      .lte('transactions.date', `${month}-31`)
+      .lte('transactions.date', monthEndStr(month))
     if (data) {
       const exp = data.filter((e: any) => e.accounts?.type === 'expense' && e.debit_amount > 0).reduce((s: number, e: any) => s + e.debit_amount, 0)
       const inc = data.filter((e: any) => e.accounts?.type === 'income' && e.credit_amount > 0).reduce((s: number, e: any) => s + e.credit_amount, 0)
@@ -94,45 +184,20 @@ export default function DashboardPage() {
   const now = new Date()
   const monthLabel = `${now.getFullYear()}年${now.getMonth() + 1}月`
 
-  const menuGroups = [
-    {
-      label: '入力・確認',
-      items: [
-        { icon: '＋', label: '収支を入力', path: '/dashboard/new', accent: true },
-        { icon: '≡', label: '取引一覧', path: '/dashboard/transactions' },
-        { icon: '💳', label: 'クレカ', path: '/dashboard/credit-payment' },
-        { icon: '↻', label: '定期支払い', path: '/dashboard/recurring' },
-        { icon: '📅', label: 'カレンダー', path: '/dashboard/calendar' },
-      ],
-    },
-    {
-      label: '分析・レポート',
-      items: [
-        { icon: '◎', label: '集計グラフ', path: '/dashboard/analytics' },
-        { icon: '◈', label: '予算管理', path: '/dashboard/budget' },
-        { icon: '📉', label: '固定変動費', path: '/dashboard/utilities' },
-        { icon: '📈', label: '投資管理', path: '/dashboard/investments' },
-        { icon: '📊', label: '損益計算書', path: '/dashboard/pl' },
-        { icon: '🏦', label: '貸借対照表', path: '/dashboard/balance-sheet' },
-        { icon: '📒', label: '総勘定元帳', path: '/dashboard/ledger' },
-      ],
-    },
-    {
-      label: 'その他',
-      items: [
-        { icon: '↓', label: 'エクスポート', path: '/dashboard/export' },
-        { icon: '⚙', label: '設定', path: '/dashboard/settings' },
-      ],
-    },
-  ]
-
   return (
     <Page>
-      <div className="px-5 pt-12 pb-6">
+      <div className="max-w-lg md:max-w-2xl mx-auto px-5 pt-12 pb-6">
         <div className="flex items-center justify-between mb-8">
-          <div>
-            <p className="text-xs" style={{ color: 'var(--text3)' }}>{email}</p>
-            <h1 className="text-xl font-bold mt-0.5" style={{ color: 'var(--text)' }}>家計簿</h1>
+          <div className="flex items-center gap-3">
+            <button onClick={() => router.push('/dashboard/settings')}
+              className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
+              style={{ backgroundColor: 'var(--bg3)' }}>
+              <Settings size={17} style={{ color: 'var(--text2)' }} />
+            </button>
+            <div>
+              <p className="text-xs" style={{ color: 'var(--text3)' }}>{email}</p>
+              <h1 className="text-xl font-bold mt-0.5" style={{ color: 'var(--text)' }}>家計簿</h1>
+            </div>
           </div>
           <button onClick={handleLogout} className="text-xs border rounded-lg px-3 py-1.5" style={{ color: 'var(--text3)', borderColor: 'var(--border)' }}>
             ログアウト
@@ -141,21 +206,28 @@ export default function DashboardPage() {
 
         {/* 引き落とし・クレカアラート */}
       {(recurringAlerts.length > 0 || creditAlerts.length > 0) && (
-        <div className="px-5 pb-2 flex flex-col gap-2">
+        <div className="pb-4">
+          <p className="text-xs font-semibold mb-2 px-1" style={{ color: 'var(--text3)' }}>引き落とし予定</p>
+          <div className="flex flex-col gap-2">
           {recurringAlerts.map(r => {
             const urgentDays = Number(localStorage.getItem('alert_recurring_urgent') ?? 1)
             const urgent = r.daysUntil <= urgentDays
             const label = r.daysUntil === 0 ? '今日が引き落とし日' : r.daysUntil === 1 ? '明日が引き落とし日（残高確認！）' : `${r.daysUntil}日後に引き落とし`
             return (
-              <button key={r.id} onClick={() => router.push('/dashboard/recurring')}
+              <button key={r.id} onClick={() => router.push(`/dashboard/recurring?highlight=${r.id}`)}
                 className="w-full text-left rounded-2xl border px-4 py-3 flex items-center gap-3"
                 style={{ backgroundColor: urgent ? '#fef3c7' : 'var(--bg2)', borderColor: urgent ? '#f59e0b' : 'var(--border)' }}>
-                <span className="text-lg">{urgent ? '🔔' : '🏦'}</span>
+                {urgent ? <Bell size={18} color="#92400e" /> : <Landmark size={18} color="var(--text2)" />}
                 <div className="flex-1 min-w-0">
                   <p className="text-xs font-bold" style={{ color: urgent ? '#92400e' : 'var(--text2)' }}>{label}</p>
                   <p className="text-sm truncate" style={{ color: urgent ? '#78350f' : 'var(--text)' }}>
                     {r.name}{r.amount > 0 ? `　¥${r.amount.toLocaleString()}` : '　（金額変動）'}
                   </p>
+                  {r.bankName && (
+                    <p className="text-xs truncate flex items-center gap-1" style={{ color: urgent ? '#92400e' : 'var(--text3)' }}>
+                      <Landmark size={11} />{r.bankName}から
+                    </p>
+                  )}
                 </div>
                 <span className="text-xs" style={{ color: urgent ? '#92400e' : 'var(--text3)' }}>›</span>
               </button>
@@ -166,77 +238,112 @@ export default function DashboardPage() {
             const urgent = c.daysUntil <= urgentDays
             const label = c.daysUntil === 0 ? '今日がクレカ引き落とし日' : c.daysUntil === 1 ? '明日がクレカ引き落とし日（残高確認！）' : `${c.daysUntil}日後にクレカ引き落とし`
             return (
-              <button key={c.id} onClick={() => router.push('/dashboard/credit-payment')}
+              <button key={c.id} onClick={() => router.push(`/dashboard/credit-payment?card=${c.id}`)}
                 className="w-full text-left rounded-2xl border px-4 py-3 flex items-center gap-3"
                 style={{ backgroundColor: urgent ? '#fef3c7' : '#fdf4ff', borderColor: urgent ? '#f59e0b' : '#d8b4fe' }}>
-                <span className="text-lg">💳</span>
+                <CreditCard size={18} color={urgent ? '#92400e' : '#7c3aed'} />
                 <div className="flex-1 min-w-0">
                   <p className="text-xs font-bold" style={{ color: urgent ? '#92400e' : '#7c3aed' }}>{label}</p>
                   <p className="text-sm truncate" style={{ color: urgent ? '#78350f' : 'var(--text)' }}>
                     {c.name}　{c.estimatedAmount > 0 ? `約¥${c.estimatedAmount.toLocaleString()}` : '金額確認してください'}
                   </p>
+                  {c.bankName && (
+                    <p className="text-xs truncate flex items-center gap-1" style={{ color: urgent ? '#92400e' : '#7c3aed' }}>
+                      <Landmark size={11} />{c.bankName}から引き落とし
+                    </p>
+                  )}
                 </div>
                 <span className="text-xs" style={{ color: urgent ? '#92400e' : '#7c3aed' }}>›</span>
               </button>
             )
           })}
+          </div>
         </div>
       )}
 
-      {/* 収支カード */}
-        <div className="rounded-xl border px-4 py-3 flex items-center gap-4" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
-          <div className="flex-1 min-w-0">
-            <p className="text-xs" style={{ color: 'var(--text3)' }}>{monthLabel}　収支バランス</p>
-            <p className="text-xl font-bold mt-0.5" style={{ color: balance >= 0 ? 'var(--accent)' : 'var(--text)' }}>
-              {balance >= 0 ? '+' : ''}¥{balance.toLocaleString()}
-            </p>
+      {/* 最近のお金の動き */}
+        <div className="mb-2 px-1">
+          <p className="text-sm font-bold" style={{ color: 'var(--text)' }}>最近のお金の動き</p>
+        </div>
+
+        {/* 収支カード */}
+        <div className="w-full rounded-2xl border p-4" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
+          <div className="flex items-center justify-between mb-3">
+            <p className="text-sm font-bold" style={{ color: 'var(--text)' }}>{monthLabel}の収支</p>
+            <button onClick={() => router.push('/dashboard/analytics')} className="text-sm px-1" style={{ color: 'var(--text3)' }}>›</button>
           </div>
-          <div className="flex gap-3 shrink-0">
-            <div className="text-right">
-              <p className="text-xs" style={{ color: 'var(--text3)' }}>収入</p>
-              <p className="text-sm font-semibold" style={{ color: 'var(--accent)' }}>¥{monthIncome.toLocaleString()}</p>
+          <div className="flex items-center gap-4">
+            <div className="flex-1 min-w-0 flex flex-col gap-2">
+              <div className="flex items-center justify-between">
+                <p className="text-xs" style={{ color: 'var(--text3)' }}>収入</p>
+                <p className="text-sm font-semibold" style={{ color: 'var(--accent)' }}>¥{monthIncome.toLocaleString()}</p>
+              </div>
+              <div className="flex items-center justify-between">
+                <p className="text-xs" style={{ color: 'var(--text3)' }}>支出</p>
+                <p className="text-sm font-semibold" style={{ color: 'var(--text2)' }}>¥{monthTotal.toLocaleString()}</p>
+              </div>
+              <div className="pt-2 border-t flex items-center justify-between" style={{ borderColor: 'var(--border)' }}>
+                <p className="text-xs font-bold" style={{ color: 'var(--text)' }}>収支</p>
+                <p className="text-base font-bold" style={{ color: balance >= 0 ? 'var(--accent)' : '#ef4444' }}>
+                  {balance >= 0 ? '+' : ''}¥{balance.toLocaleString()}
+                </p>
+              </div>
             </div>
-            <div className="text-right">
-              <p className="text-xs" style={{ color: 'var(--text3)' }}>支出</p>
-              <p className="text-sm font-semibold" style={{ color: 'var(--text2)' }}>¥{monthTotal.toLocaleString()}</p>
-            </div>
+            <button onClick={() => router.push('/dashboard/analytics')} className="shrink-0">
+              {(() => {
+                const width = 190, height = 130, cx = 95, cy = 65, r = 34, stroke = 14
+                const c = 2 * Math.PI * r
+                const labelR = r + stroke / 2 + 6
+                const palette = buildPalette(accentColor, Math.max(expenseBreakdown.length, 1))
+                const shortLabel = (n: string) => (n.length > 4 ? n.slice(0, 4) + '…' : n)
+                let cumulative = 0
+                return (
+                  <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} style={{ overflow: 'visible' }}>
+                    <circle cx={cx} cy={cy} r={r} fill="none" stroke="var(--bg3)" strokeWidth={stroke} />
+                    {monthTotal > 0 && expenseBreakdown.map((slice, i) => {
+                      const segLen = (slice.amount / monthTotal) * c
+                      const startLen = cumulative
+                      cumulative += segLen
+                      const share = slice.amount / monthTotal
+                      const midDeg = -90 + ((startLen + segLen / 2) / c) * 360
+                      const rad = (midDeg * Math.PI) / 180
+                      const cosV = Math.cos(rad), sinV = Math.sin(rad)
+                      const showLabel = i < 3 && share >= 0.06
+                      const anchor = cosV > 0.25 ? 'start' : cosV < -0.25 ? 'end' : 'middle'
+                      return (
+                        <g key={slice.name}>
+                          <circle cx={cx} cy={cy} r={r} fill="none" stroke={palette[i]} strokeWidth={stroke}
+                            strokeDasharray={`${segLen} ${c - segLen}`} strokeDashoffset={-startLen}
+                            transform={`rotate(-90 ${cx} ${cy})`} />
+                          {showLabel && (
+                            <text x={cx + labelR * cosV} y={cy + labelR * sinV} textAnchor={anchor}
+                              dominantBaseline="middle" fontSize="9.5" fontWeight={600} fill="var(--text2)">
+                              {shortLabel(slice.name)}
+                            </text>
+                          )}
+                        </g>
+                      )
+                    })}
+                  </svg>
+                )
+              })()}
+            </button>
           </div>
         </div>
-      </div>
 
-      <main className="px-5 pb-6 flex flex-col gap-5">
-        {menuGroups.map(group => (
-          <div key={group.label}>
-            <p className="text-xs font-semibold mb-2 px-1" style={{ color: 'var(--text3)' }}>{group.label}</p>
-            <div className="grid grid-cols-4 gap-2">
-              {group.items.map(menu => (
-                <button
-                  key={menu.path}
-                  onClick={() => router.push(menu.path)}
-                  className="rounded-2xl border px-1 py-2.5 flex flex-col items-center justify-center gap-1 active:opacity-70 transition-opacity h-16"
-                  style={{
-                    backgroundColor: (menu as any).accent ? 'var(--accent)' : 'var(--bg2)',
-                    borderColor: (menu as any).accent ? 'var(--accent)' : 'var(--border)',
-                    color: (menu as any).accent ? '#fff' : 'var(--text)',
-                  }}
-                >
-                  <span className="text-base">{menu.icon}</span>
-                  <span className="text-xs font-medium text-center leading-tight">{menu.label}</span>
-                </button>
-              ))}
-            </div>
+        {/* カレンダー */}
+        <div className="mt-4">
+          <CalendarWidget defaultTab="balance" />
+        </div>
+
+        {/* クレカ引き落とし一覧 */}
+        <div className="mt-4">
+          <div className="flex items-center justify-between mb-2 px-1">
+            <p className="text-sm font-bold" style={{ color: 'var(--text)' }}>クレカ引き落とし</p>
+            <button onClick={() => router.push('/dashboard/credit-payment')} className="text-xs" style={{ color: 'var(--text3)' }}>もっと見る ›</button>
           </div>
-        ))}
-      </main>
-
-      <div className="fixed bottom-6 right-5">
-        <button
-          onClick={() => router.push('/dashboard/new')}
-          className="text-white rounded-full w-14 h-14 text-2xl shadow-lg flex items-center justify-center"
-          style={{ backgroundColor: 'var(--accent)' }}
-        >
-          ＋
-        </button>
+          <CreditCardSummaryList />
+        </div>
       </div>
     </Page>
   )

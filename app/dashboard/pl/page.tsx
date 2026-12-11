@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { Page, Header } from '@/components/ui'
+import { downloadCSV } from '@/lib/csv'
+import { Download, Printer } from 'lucide-react'
 
 type CategoryRow = { accountId: string; name: string; amount: number }
 type DetailLine = { memo: string; amount: number }
@@ -18,6 +20,8 @@ export default function PLPage() {
   const [endDate, setEndDate] = useState(todayStr)
   const [incomeRows, setIncomeRows] = useState<CategoryRow[]>([])
   const [expenseRows, setExpenseRows] = useState<CategoryRow[]>([])
+  const [costTypeByAccount, setCostTypeByAccount] = useState<Record<string, string>>({})
+  const [incomeTypeByAccount, setIncomeTypeByAccount] = useState<Record<string, string>>({})
   const [totalIncome, setTotalIncome] = useState(0)
   const [totalExpense, setTotalExpense] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -35,6 +39,24 @@ export default function PLPage() {
   const fetchPL = async () => {
     setLoading(true)
     setOpenId(null)
+
+    // 設定画面で科目ごとに指定された固定費/生活費/特別費、定期収入/臨時収入の区分をそのまま使う
+    const { data: expAccs } = await supabase
+      .from('accounts')
+      .select('id, cost_type')
+      .eq('type', 'expense')
+    const map: Record<string, string> = {}
+    ;(expAccs ?? []).forEach((a: any) => { map[a.id] = a.cost_type ?? '生活費' })
+    setCostTypeByAccount(map)
+
+    const { data: incAccs } = await supabase
+      .from('accounts')
+      .select('id, income_type')
+      .eq('type', 'income')
+    const incMap2: Record<string, string> = {}
+    ;(incAccs ?? []).forEach((a: any) => { incMap2[a.id] = a.income_type ?? '定期収入' })
+    setIncomeTypeByAccount(incMap2)
+
     const { data } = await supabase
       .from('journal_entries')
       .select('debit_amount, credit_amount, account_id, accounts(id, name, type), transactions!inner(date)')
@@ -110,6 +132,16 @@ export default function PLPage() {
   }
 
   const net = totalIncome - totalExpense
+  const regularIncomeRows = incomeRows.filter(r => (incomeTypeByAccount[r.accountId] ?? '定期収入') === '定期収入')
+  const specialIncomeRows = incomeRows.filter(r => incomeTypeByAccount[r.accountId] === '臨時収入')
+  const totalRegularIncome = regularIncomeRows.reduce((s, r) => s + r.amount, 0)
+  const totalSpecialIncome = specialIncomeRows.reduce((s, r) => s + r.amount, 0)
+  const fixedExpenseRows = expenseRows.filter(r => costTypeByAccount[r.accountId] === '固定費')
+  const livingExpenseRows = expenseRows.filter(r => (costTypeByAccount[r.accountId] ?? '生活費') === '生活費')
+  const specialExpenseRows = expenseRows.filter(r => costTypeByAccount[r.accountId] === '特別費')
+  const totalFixed = fixedExpenseRows.reduce((s, r) => s + r.amount, 0)
+  const totalLiving = livingExpenseRows.reduce((s, r) => s + r.amount, 0)
+  const totalSpecial = specialExpenseRows.reduce((s, r) => s + r.amount, 0)
 
   const renderRows = (rows: CategoryRow[], type: 'income' | 'expense') =>
     rows.map(row => (
@@ -173,13 +205,41 @@ export default function PLPage() {
       </div>
     ))
 
+  const handleExportCSV = () => {
+    const rows: (string | number)[][] = [['区分', '科目', '金額']]
+    regularIncomeRows.forEach(r => rows.push(['収入（定期収入）', r.name, r.amount]))
+    rows.push(['収入（定期収入）', '定期収入合計', totalRegularIncome])
+    specialIncomeRows.forEach(r => rows.push(['収入（臨時収入）', r.name, r.amount]))
+    rows.push(['収入（臨時収入）', '臨時収入合計', totalSpecialIncome])
+    rows.push(['収入', '収入合計', totalIncome])
+    fixedExpenseRows.forEach(r => rows.push(['支出（固定費）', r.name, r.amount]))
+    rows.push(['支出（固定費）', '固定費合計', totalFixed])
+    livingExpenseRows.forEach(r => rows.push(['支出（生活費）', r.name, r.amount]))
+    rows.push(['支出（生活費）', '生活費合計', totalLiving])
+    specialExpenseRows.forEach(r => rows.push(['支出（特別費）', r.name, r.amount]))
+    rows.push(['支出（特別費）', '特別費合計', totalSpecial])
+    rows.push(['', '当期収支', net])
+    downloadCSV(`収支_${startDate}_${endDate}.csv`, rows)
+  }
+
   return (
     <Page>
-      <Header title="損益計算書" backPath="/dashboard" right={
-        <button onClick={() => window.print()} className="no-print text-xs border rounded-lg px-3 py-1.5"
-          style={{ color: 'var(--text3)', borderColor: 'var(--border)' }}>🖨 印刷/PDF</button>
+      <Header title="資産・収支" backPath="/dashboard" right={
+        <div className="flex gap-2">
+          <button onClick={handleExportCSV} className="no-print text-xs border rounded-lg px-3 py-1.5 flex items-center gap-1"
+            style={{ color: 'var(--text3)', borderColor: 'var(--border)' }}><Download size={12} />CSV</button>
+          <button onClick={() => window.print()} className="no-print text-xs border rounded-lg px-3 py-1.5 flex items-center gap-1"
+            style={{ color: 'var(--text3)', borderColor: 'var(--border)' }}><Printer size={12} />印刷/PDF</button>
+        </div>
       } />
       <main className="max-w-lg mx-auto p-4 flex flex-col gap-4">
+
+        {/* タブ：収支／資産（内部的には損益計算書／貸借対照表） */}
+        <div className="flex rounded-xl overflow-hidden border" style={{ borderColor: 'var(--border)' }}>
+          <button className="flex-1 py-2 text-sm font-medium" style={{ backgroundColor: 'var(--accent)', color: '#fff' }}>収支</button>
+          <button onClick={() => router.replace('/dashboard/balance-sheet')}
+            className="flex-1 py-2 text-sm font-medium transition-colors" style={{ backgroundColor: 'var(--bg2)', color: 'var(--text3)' }}>資産</button>
+        </div>
 
         <div className="rounded-2xl border p-4 flex gap-3" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
           <div className="flex-1">
@@ -200,47 +260,91 @@ export default function PLPage() {
           <p className="text-center py-8" style={{ color: 'var(--text3)' }}>読み込み中...</p>
         ) : (
           <>
+            {/* 収入(定期/臨時) → 支出(固定費/生活費/特別費) → 当期収支 の縦並び、1枠につなげる（画面幅によらず共通） */}
             <div className="rounded-2xl border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
               <div className="px-4 py-3 border-b" style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)' }}>
-                <p className="text-xs font-bold" style={{ color: 'var(--accent)' }}>収入の部</p>
+                <p className="text-xs font-bold" style={{ color: 'var(--accent)' }}>収入の部（定期収入）</p>
               </div>
               <div style={{ backgroundColor: 'var(--bg2)' }}>
-                {incomeRows.length === 0 ? (
+                {regularIncomeRows.length === 0 ? (
                   <p className="text-sm text-center py-4" style={{ color: 'var(--text3)' }}>データなし</p>
-                ) : renderRows(incomeRows, 'income')}
-                <div className="flex justify-between px-4 py-3 border-t" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg3)' }}>
-                  <span className="text-sm font-bold" style={{ color: 'var(--text)' }}>収入合計</span>
-                  <span className="text-sm font-bold" style={{ color: 'var(--accent)' }}>¥{totalIncome.toLocaleString()}</span>
+                ) : renderRows(regularIncomeRows, 'income')}
+              </div>
+              <div className="flex justify-between px-4 py-3 border-t" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg3)' }}>
+                <span className="text-sm font-bold" style={{ color: 'var(--text)' }}>定期収入合計</span>
+                <span className="text-sm font-bold" style={{ color: 'var(--accent)' }}>¥{totalRegularIncome.toLocaleString()}</span>
+              </div>
+
+              <div className="px-4 py-3 border-t border-b" style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)' }}>
+                <p className="text-xs font-bold" style={{ color: 'var(--accent)' }}>収入の部（臨時収入）</p>
+              </div>
+              <div style={{ backgroundColor: 'var(--bg2)' }}>
+                {specialIncomeRows.length === 0 ? (
+                  <p className="text-sm text-center py-4" style={{ color: 'var(--text3)' }}>データなし</p>
+                ) : renderRows(specialIncomeRows, 'income')}
+              </div>
+              <div className="flex justify-between px-4 py-3 border-t" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg3)' }}>
+                <span className="text-sm font-bold" style={{ color: 'var(--text)' }}>臨時収入合計</span>
+                <span className="text-sm font-bold" style={{ color: 'var(--accent)' }}>¥{totalSpecialIncome.toLocaleString()}</span>
+              </div>
+
+              <div className="flex justify-between px-4 py-3 border-t" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg3)' }}>
+                <span className="text-sm font-bold" style={{ color: 'var(--text)' }}>収入合計</span>
+                <span className="text-sm font-bold" style={{ color: 'var(--accent)' }}>¥{totalIncome.toLocaleString()}</span>
+              </div>
+
+              <div className="px-4 py-3 border-t border-b" style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)' }}>
+                <p className="text-xs font-bold" style={{ color: 'var(--text2)' }}>支出の部（固定費）</p>
+              </div>
+              <div style={{ backgroundColor: 'var(--bg2)' }}>
+                {fixedExpenseRows.length === 0 ? (
+                  <p className="text-sm text-center py-4" style={{ color: 'var(--text3)' }}>データなし</p>
+                ) : renderRows(fixedExpenseRows, 'expense')}
+              </div>
+              <div className="flex justify-between px-4 py-3 border-t" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg3)' }}>
+                <span className="text-sm font-bold" style={{ color: 'var(--text)' }}>固定費合計</span>
+                <span className="text-sm font-bold" style={{ color: 'var(--text)' }}>¥{totalFixed.toLocaleString()}</span>
+              </div>
+
+              <div className="px-4 py-3 border-t border-b" style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)' }}>
+                <p className="text-xs font-bold" style={{ color: 'var(--text2)' }}>支出の部（生活費）</p>
+              </div>
+              <div style={{ backgroundColor: 'var(--bg2)' }}>
+                {livingExpenseRows.length === 0 ? (
+                  <p className="text-sm text-center py-4" style={{ color: 'var(--text3)' }}>データなし</p>
+                ) : renderRows(livingExpenseRows, 'expense')}
+              </div>
+              <div className="flex justify-between px-4 py-3 border-t" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg3)' }}>
+                <span className="text-sm font-bold" style={{ color: 'var(--text)' }}>生活費合計</span>
+                <span className="text-sm font-bold" style={{ color: 'var(--text)' }}>¥{totalLiving.toLocaleString()}</span>
+              </div>
+
+              <div className="px-4 py-3 border-t border-b" style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)' }}>
+                <p className="text-xs font-bold" style={{ color: 'var(--text2)' }}>支出の部（特別費）</p>
+              </div>
+              <div style={{ backgroundColor: 'var(--bg2)' }}>
+                {specialExpenseRows.length === 0 ? (
+                  <p className="text-sm text-center py-4" style={{ color: 'var(--text3)' }}>データなし</p>
+                ) : renderRows(specialExpenseRows, 'expense')}
+              </div>
+              <div className="flex justify-between px-4 py-3 border-t" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg3)' }}>
+                <span className="text-sm font-bold" style={{ color: '#b45309' }}>特別費合計</span>
+                <span className="text-sm font-bold" style={{ color: '#b45309' }}>¥{totalSpecial.toLocaleString()}</span>
+              </div>
+
+              <div className="px-4 py-4 border-t" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
+                <div className="flex justify-between items-center">
+                  <span className="font-bold" style={{ color: 'var(--text)' }}>当期収支</span>
+                  <span className="text-2xl font-bold" style={{ color: net >= 0 ? 'var(--accent)' : 'var(--text)' }}>
+                    {net >= 0 ? '+' : ''}¥{net.toLocaleString()}
+                  </span>
                 </div>
+                <p className="text-xs mt-1" style={{ color: 'var(--text3)' }}>
+                  {net >= 0 ? '黒字' : '赤字'} / 収入{totalIncome > 0 ? Math.round((totalExpense / totalIncome) * 100) : 0}%を支出
+                </p>
               </div>
             </div>
 
-            <div className="rounded-2xl border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
-              <div className="px-4 py-3 border-b" style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)' }}>
-                <p className="text-xs font-bold" style={{ color: 'var(--text2)' }}>支出の部</p>
-              </div>
-              <div style={{ backgroundColor: 'var(--bg2)' }}>
-                {expenseRows.length === 0 ? (
-                  <p className="text-sm text-center py-4" style={{ color: 'var(--text3)' }}>データなし</p>
-                ) : renderRows(expenseRows, 'expense')}
-                <div className="flex justify-between px-4 py-3 border-t" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg3)' }}>
-                  <span className="text-sm font-bold" style={{ color: 'var(--text)' }}>支出合計</span>
-                  <span className="text-sm font-bold" style={{ color: 'var(--text)' }}>¥{totalExpense.toLocaleString()}</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="rounded-2xl border p-5" style={{ backgroundColor: 'var(--bg2)', borderColor: net >= 0 ? 'var(--accent)' : 'var(--border)' }}>
-              <div className="flex justify-between items-center">
-                <span className="font-bold" style={{ color: 'var(--text)' }}>当期収支</span>
-                <span className="text-2xl font-bold" style={{ color: net >= 0 ? 'var(--accent)' : 'var(--text)' }}>
-                  {net >= 0 ? '+' : ''}¥{net.toLocaleString()}
-                </span>
-              </div>
-              <p className="text-xs mt-1" style={{ color: 'var(--text3)' }}>
-                {net >= 0 ? '黒字' : '赤字'} / 収入{totalIncome > 0 ? Math.round((totalExpense / totalIncome) * 100) : 0}%を支出
-              </p>
-            </div>
           </>
         )}
       </main>

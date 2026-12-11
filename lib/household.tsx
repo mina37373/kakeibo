@@ -34,12 +34,16 @@ export function HouseholdProvider({ children }: { children: React.ReactNode }) {
 
   const initHousehold = async (userId: string) => {
     setLoading(true)
-    // すでに世帯に所属しているか確認
-    const { data: member } = await supabase
+    // すでに世帯に所属しているか確認（同じユーザーが複数の世帯に紐づいている場合は
+    // 一番古い（最初に参加した）世帯を採用する。.single()だと複数行で必ずエラーになり、
+    // その結果このelse節が毎回走って世帯が際限なく複製されるバグがあったため修正）
+    const { data: memberRows } = await supabase
       .from('household_members')
       .select('household_id')
       .eq('user_id', userId)
-      .single()
+      .order('joined_at', { ascending: true })
+      .limit(1)
+    const member = memberRows?.[0]
 
     if (member?.household_id) {
       await loadHousehold(member.household_id)

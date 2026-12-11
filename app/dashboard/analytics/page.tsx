@@ -5,32 +5,78 @@ import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { Page, Header } from '@/components/ui'
 import { useTheme } from '@/lib/theme'
+import { monthEndStr } from '@/lib/date'
+import { fetchAllRows } from '@/lib/fetchAll'
 
 type CategoryTotal = { name: string; total: number; color: string; prevTotal: number; budget: number }
-type MonthlyData = { month: string; expense: number; income: number }
+type MonthlyData2 = { month: string; amount: number }
+type StackMonth = { month: string; items: { name: string; amount: number; color: string }[] }
 
-// テーマのアクセントカラーを起点にパレット生成
-function makeColors(accent: string): string[] {
-  // CSS変数は実行時にしか取得できないので、固定パレットをCSS変数ベースで指定
-  return [
-    'var(--accent)',
-    'var(--text2)',
-    'var(--text3)',
-    '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4', '#f97316', '#84cc16', '#6366f1'
-  ]
+// YYYY-MM文字列を純粋な数値計算で前後にずらす（Dateのタイムゾーン変換を経由しないので日本時間でもズレない）
+function shiftMonth(ym: string, delta: number): string {
+  const [y, m] = ym.split('-').map(Number)
+  const total = y * 12 + (m - 1) + delta
+  const ny = Math.floor(total / 12)
+  const nm = (total % 12) + 1
+  return `${ny}-${String(nm).padStart(2, '0')}`
+}
+
+const NEGATIVE_COLOR = '#f87171'
+
+// テーマのアクセントカラーを起点に、被りのない色パレットを必要な数だけ生成する
+// （テーマのアクセント色が固定パレットの色と偶然一致すると別カテゴリと同じ色になってしまうため、
+//  一致する色は候補から除外してからaccentを先頭に置く）
+function buildPalette(accent: string, n: number): string[] {
+  const base = ['#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4', '#f97316', '#84cc16', '#6366f1', '#14b8a6', '#e11d48', '#0ea5e9', '#a855f7', '#22c55e', '#eab308', '#f43f5e', '#3b82f6', '#d946ef']
+  const filtered = base.filter(c => c.toLowerCase() !== accent.toLowerCase())
+  const colors: string[] = [accent]
+  for (let i = 0; colors.length < n; i++) colors.push(filtered[i % filtered.length])
+  return colors
 }
 
 export default function AnalyticsPage() {
   const router = useRouter()
   const { themeId } = useTheme()
-  const [tab, setTab] = useState<'expense' | 'income' | 'trend' | 'yearly'>('expense')
+  const [tab, setTab] = useState<'expense' | 'income' | 'asset' | 'liability'>('expense')
+  const [viewSection, setViewSection] = useState<'breakdown' | 'trend'>('breakdown')
+  const [trendMonths, setTrendMonths] = useState<6 | 12>(6)
+  const [viewMode, setViewMode] = useState<'grouped' | 'ranked'>('grouped')
+  const [selectedSlice, setSelectedSlice] = useState<{ name: string; groupLabel: string; total: number } | null>(null)
   const [categoryTotals, setCategoryTotals] = useState<CategoryTotal[]>([])
   const [totalExpense, setTotalExpense] = useState(0)
   const [totalIncome, setTotalIncome] = useState(0)
-  const [monthlyData, setMonthlyData] = useState<MonthlyData[]>([])
-  const [month, setMonth] = useState(new Date().toISOString().slice(0, 7))
+  const [summaryPeriod, setSummaryPeriod] = useState<'month' | 'year'>('month')
+  const [yearIncome, setYearIncome] = useState(0)
+  const [yearExpense, setYearExpense] = useState(0)
+  const today0 = new Date()
+  const [month, setMonth] = useState(`${today0.getFullYear()}-${String(today0.getMonth() + 1).padStart(2, '0')}`)
   const [loading, setLoading] = useState(true)
   const [accentColor, setAccentColor] = useState('#3b82f6')
+  const [costTypeByName, setCostTypeByName] = useState<Record<string, string>>({})
+  const [incomeTypeByName, setIncomeTypeByName] = useState<Record<string, string>>({})
+  const [expenseAccounts, setExpenseAccounts] = useState<{ id: string; name: string }[]>([])
+  const [incomeAccounts, setIncomeAccounts] = useState<{ id: string; name: string }[]>([])
+  const [assetAccounts, setAssetAccounts] = useState<{ id: string; name: string }[]>([])
+  const [liabilityAccounts, setLiabilityAccounts] = useState<{ id: string; name: string }[]>([])
+  const [trendCategoryIds, setTrendCategoryIds] = useState<string[]>([])
+  const [trendCategoryData, setTrendCategoryData] = useState<Record<string, MonthlyData2[]>>({})
+  const [trendLoading, setTrendLoading] = useState(false)
+  const [monthlyExpenseStack, setMonthlyExpenseStack] = useState<StackMonth[]>([])
+  const [monthlyIncomeStack, setMonthlyIncomeStack] = useState<StackMonth[]>([])
+  const [monthlyAssetStack, setMonthlyAssetStack] = useState<StackMonth[]>([])
+  const [monthlyLiabilityStack, setMonthlyLiabilityStack] = useState<StackMonth[]>([])
+  const [detailOpenName, setDetailOpenName] = useState<string | null>(null)
+  const [detailItems, setDetailItems] = useState<Record<string, { txnId: string; date: string; description: string; amount: number }[]>>({})
+  const [detailLoadingName, setDetailLoadingName] = useState<string | null>(null)
+
+  const isBalanceTab = tab === 'asset' || tab === 'liability'
+  const pickerAccounts = tab === 'asset' ? assetAccounts : tab === 'liability' ? liabilityAccounts : tab === 'income' ? incomeAccounts : expenseAccounts
+  const stackByTab: Record<string, StackMonth[]> = { expense: monthlyExpenseStack, income: monthlyIncomeStack, asset: monthlyAssetStack, liability: monthlyLiabilityStack }
+  const buildTrendMonths = (): string[] => {
+    const arr: string[] = []
+    for (let i = trendMonths - 1; i >= 0; i--) arr.push(shiftMonth(month, -i))
+    return arr
+  }
 
   useEffect(() => {
     const color = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()
@@ -44,11 +90,181 @@ export default function AnalyticsPage() {
     })
   }, [router, month, tab])
 
+  // 一番上のサマリー枠の「今年」表示用：1月〜対象月までの累計（種別タブとは無関係に常に取得）
+  useEffect(() => {
+    const year = month.slice(0, 4)
+    supabase
+      .from('journal_entries')
+      .select('debit_amount, credit_amount, accounts ( type ), transactions!inner ( date )')
+      .gte('transactions.date', `${year}-01-01`)
+      .lte('transactions.date', monthEndStr(month))
+      .then(({ data }) => {
+        if (!data) return
+        const inc = data.filter((e: any) => e.accounts?.type === 'income' && e.credit_amount > 0)
+          .reduce((s: number, e: any) => s + e.credit_amount, 0)
+        const exp = data.filter((e: any) => e.accounts?.type === 'expense' && e.debit_amount > 0)
+          .reduce((s: number, e: any) => s + e.debit_amount, 0)
+        setYearIncome(inc)
+        setYearExpense(exp)
+      })
+  }, [month])
+
+  useEffect(() => {
+    // 科目ごとの固定費/生活費/特別費、定期収入/臨時収入の区分を取得（設定画面で科目ごとに指定したもの）
+    supabase.from('accounts').select('id, name, type, cost_type, income_type, display_order').order('display_order').then(({ data }) => {
+      if (!data) return
+      const costMap: Record<string, string> = {}
+      const incMap: Record<string, string> = {}
+      const expAccs: { id: string; name: string }[] = []
+      const incAccs: { id: string; name: string }[] = []
+      const assetAccs: { id: string; name: string }[] = []
+      const liabAccs: { id: string; name: string }[] = []
+      data.forEach((a: any) => {
+        if (a.type === 'expense') { costMap[a.name] = a.cost_type ?? '生活費'; expAccs.push({ id: a.id, name: a.name }) }
+        if (a.type === 'income') { incMap[a.name] = a.income_type ?? '定期収入'; incAccs.push({ id: a.id, name: a.name }) }
+        if (a.type === 'asset') assetAccs.push({ id: a.id, name: a.name })
+        if (a.type === 'liability') liabAccs.push({ id: a.id, name: a.name })
+      })
+      setCostTypeByName(costMap)
+      setIncomeTypeByName(incMap)
+      setExpenseAccounts(expAccs)
+      setIncomeAccounts(incAccs)
+      setAssetAccounts(assetAccs)
+      setLiabilityAccounts(liabAccs)
+    })
+  }, [])
+
+  const toggleTrendCategory = (id: string) => {
+    setTrendCategoryIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])
+  }
+
+  // 種別（支出/収入/資産/負債）を切り替えたら、別カテゴリのIDが混ざらないよう選択をリセットする
+  useEffect(() => { setTrendCategoryIds([]) }, [tab])
+
+  useEffect(() => {
+    if (viewSection !== 'trend') return
+    if (trendCategoryIds.length > 0) fetchTrendCategoryData()
+    else fetchStack()
+  }, [tab, viewSection, trendCategoryIds, month, trendMonths])
+
+  // 支出・収入は「その月の動き」の合計、資産・負債は「月末時点の残高」を推移として見せる
+  const fetchTrendCategoryData = async () => {
+    setTrendLoading(true)
+    const months = buildTrendMonths()
+    if (isBalanceTab) {
+      const accountType = tab as 'asset' | 'liability'
+      const entries = await fetchAllRows(() => supabase
+        .from('journal_entries')
+        .select('debit_amount, credit_amount, account_id, transactions!inner(date)')
+        .in('account_id', trendCategoryIds)
+        .lte('transactions.date', monthEndStr(month))
+        .order('id'))
+      const result: Record<string, MonthlyData2[]> = {}
+      for (const id of trendCategoryIds) {
+        result[id] = months.map(m => {
+          const cutoff = `${m}-31`
+          const relevant = (entries ?? []).filter((e: any) => e.account_id === id && e.transactions?.date <= cutoff)
+          const debit = relevant.reduce((s: number, e: any) => s + (e.debit_amount ?? 0), 0)
+          const credit = relevant.reduce((s: number, e: any) => s + (e.credit_amount ?? 0), 0)
+          return { month: m, amount: accountType === 'asset' ? debit - credit : credit - debit }
+        })
+      }
+      setTrendCategoryData(result)
+    } else {
+      const col = tab === 'income' ? 'credit_amount' : 'debit_amount'
+      const { data: entries } = await supabase
+        .from('journal_entries')
+        .select(`${col}, account_id, transactions!inner(date)`)
+        .in('account_id', trendCategoryIds)
+        .gte('transactions.date', months[0] + '-01')
+        .lte('transactions.date', monthEndStr(month))
+      const result: Record<string, MonthlyData2[]> = {}
+      for (const id of trendCategoryIds) {
+        result[id] = months.map(m => {
+          const amount = (entries ?? [])
+            .filter((e: any) => e.account_id === id && e.transactions?.date?.startsWith(m))
+            .reduce((s: number, e: any) => s + (e[col] ?? 0), 0)
+          return { month: m, amount }
+        })
+      }
+      setTrendCategoryData(result)
+    }
+    setTrendLoading(false)
+  }
+
+  // 0科目選択時の「全体の内訳・積み上げ」。支出・収入はその月の合計、資産・負債は月末残高を積み上げる
+  const fetchStack = async () => {
+    const accs = pickerAccounts
+    const setter = tab === 'expense' ? setMonthlyExpenseStack : tab === 'income' ? setMonthlyIncomeStack : tab === 'asset' ? setMonthlyAssetStack : setMonthlyLiabilityStack
+    if (accs.length === 0) { setter([]); return }
+    const months = buildTrendMonths()
+    const ids = accs.map(a => a.id)
+    const nameById: Record<string, string> = {}
+    accs.forEach(a => { nameById[a.id] = a.name })
+
+    if (isBalanceTab) {
+      const accountType = tab as 'asset' | 'liability'
+      const entries = await fetchAllRows(() => supabase
+        .from('journal_entries')
+        .select('debit_amount, credit_amount, account_id, transactions!inner(date)')
+        .in('account_id', ids)
+        .lte('transactions.date', monthEndStr(month))
+        .order('id'))
+      const balanceAt = (id: string, cutoff: string) => {
+        const relevant = (entries ?? []).filter((e: any) => e.account_id === id && e.transactions?.date <= cutoff)
+        const debit = relevant.reduce((s: number, e: any) => s + (e.debit_amount ?? 0), 0)
+        const credit = relevant.reduce((s: number, e: any) => s + (e.credit_amount ?? 0), 0)
+        return accountType === 'asset' ? debit - credit : credit - debit
+      }
+      const finalBalanceById: Record<string, number> = {}
+      ids.forEach(id => { finalBalanceById[id] = balanceAt(id, `${month}-31`) })
+      const orderedIds = [...ids].sort((a, b) => finalBalanceById[b] - finalBalanceById[a])
+      const palette = buildPalette(accentColor, orderedIds.length)
+      const colorById: Record<string, string> = {}
+      orderedIds.forEach((id, i) => { colorById[id] = palette[i] })
+      const stackResult: StackMonth[] = months.map(m => {
+        const cutoff = `${m}-31`
+        const items = orderedIds
+          .map(id => ({ name: nameById[id], amount: balanceAt(id, cutoff), color: colorById[id] }))
+          .filter(it => it.amount > 0)
+        return { month: m.slice(5), items }
+      })
+      setter(stackResult)
+    } else {
+      const col = tab === 'income' ? 'credit_amount' : 'debit_amount'
+      const { data: entries } = await supabase
+        .from('journal_entries')
+        .select(`${col}, account_id, transactions!inner(date)`)
+        .in('account_id', ids)
+        .gte('transactions.date', months[0] + '-01')
+        .lte('transactions.date', monthEndStr(month))
+      const totalById: Record<string, number> = {}
+      ids.forEach(id => {
+        totalById[id] = (entries ?? []).filter((e: any) => e.account_id === id).reduce((s: number, e: any) => s + (e[col] ?? 0), 0)
+      })
+      const orderedIds = [...ids].sort((a, b) => totalById[b] - totalById[a])
+      const palette = buildPalette(accentColor, orderedIds.length)
+      const colorById: Record<string, string> = {}
+      orderedIds.forEach((id, i) => { colorById[id] = palette[i] })
+      const stackResult: StackMonth[] = months.map(m => {
+        const items = orderedIds.map(id => {
+          const amount = (entries ?? [])
+            .filter((e: any) => e.account_id === id && e.transactions?.date?.startsWith(m))
+            .reduce((s: number, e: any) => s + (e[col] ?? 0), 0)
+          return { name: nameById[id], amount, color: colorById[id] }
+        }).filter(it => it.amount > 0)
+        return { month: m.slice(5), items }
+      })
+      setter(stackResult)
+    }
+  }
+
   const fetchAnalytics = async () => {
     setLoading(true)
+    setSelectedSlice(null)
     const startDate = `${month}-01`
-    const endDate = `${month}-31`
-    const prevMonth = (() => { const d = new Date(month + '-01'); d.setMonth(d.getMonth() - 1); return d.toISOString().slice(0, 7) })()
+    const endDate = monthEndStr(month)
+    const prevMonth = shiftMonth(month, -1)
 
     // 今月データ
     const { data } = await supabase
@@ -62,7 +278,7 @@ export default function AnalyticsPage() {
       .from('journal_entries')
       .select('debit_amount, credit_amount, accounts ( name, type ), transactions!inner ( date )')
       .gte('transactions.date', `${prevMonth}-01`)
-      .lte('transactions.date', `${prevMonth}-31`)
+      .lte('transactions.date', monthEndStr(prevMonth))
 
     // 予算データ
     const { data: budgetData } = await supabase
@@ -106,42 +322,15 @@ export default function AnalyticsPage() {
       setTotalIncome(incTotal)
 
       const sourceMap = tab === 'income' ? incTotals : expTotals
-      const COLORS = ['#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4', '#f97316', '#84cc16', '#6366f1', '#14b8a6', '#e11d48', '#0ea5e9']
-      const sorted = Object.entries(sourceMap)
-        .map(([name, total], i) => ({
-          name, total,
-          prevTotal: prevExpTotals[name] ?? 0,
-          budget: budgetMap[name] ?? 0,
-          color: i === 0 ? accentColor : COLORS[i % COLORS.length]
-        }))
-        .sort((a, b) => b.total - a.total)
+      const entries = Object.entries(sourceMap).sort((a, b) => b[1] - a[1])
+      const palette = buildPalette(accentColor, entries.length)
+      const sorted = entries.map(([name, total], i) => ({
+        name, total,
+        prevTotal: prevExpTotals[name] ?? 0,
+        budget: budgetMap[name] ?? 0,
+        color: palette[i],
+      }))
       setCategoryTotals(sorted)
-    }
-
-    // 過去6ヶ月
-    const months: string[] = []
-    for (let i = 5; i >= 0; i--) {
-      const d = new Date(month + '-01')
-      d.setMonth(d.getMonth() - i)
-      months.push(d.toISOString().slice(0, 7))
-    }
-
-    const { data: allData } = await supabase
-      .from('journal_entries')
-      .select('debit_amount, credit_amount, accounts ( type ), transactions!inner ( date )')
-      .gte('transactions.date', months[0] + '-01')
-      .lte('transactions.date', month + '-31')
-
-    if (allData) {
-      const result: MonthlyData[] = months.map(m => {
-        const entries = allData.filter((e: any) => e.transactions?.date?.startsWith(m))
-        const exp = entries.filter((e: any) => e.accounts?.type === 'expense' && e.debit_amount > 0)
-          .reduce((s: number, e: any) => s + e.debit_amount, 0)
-        const inc = entries.filter((e: any) => e.accounts?.type === 'income' && e.credit_amount > 0)
-          .reduce((s: number, e: any) => s + e.credit_amount, 0)
-        return { month: m.slice(5), expense: exp, income: inc }
-      })
-      setMonthlyData(result)
     }
 
     setLoading(false)
@@ -149,15 +338,135 @@ export default function AnalyticsPage() {
 
   const grandTotal = tab === 'expense' ? totalExpense : totalIncome
 
-  const renderPieChart = () => {
-    if (categoryTotals.length === 0) return null
+  // 資産・負債の積み上げデータから「対象月末時点の内訳」を取り出す（費用/収入の内訳表と同じ形にする）
+  const balanceCategoryTotals = (stack: StackMonth[]): CategoryTotal[] => {
+    const last = stack[stack.length - 1]
+    if (!last) return []
+    return last.items.map(it => ({ name: it.name, total: it.amount, color: it.color, prevTotal: 0, budget: 0 }))
+  }
+  const groupTypeMap = tab === 'expense' ? costTypeByName : incomeTypeByName
+  const groupDefaultType = tab === 'expense' ? '生活費' : '定期収入'
+  const groupLabelFor = (name: string) => groupTypeMap[name] ?? groupDefaultType
+
+  const renderStackedBar = (stackData: StackMonth[]) => {
+    if (stackData.length === 0) return null
+    const maxStack = Math.max(...stackData.map(m => m.items.reduce((s, it) => s + it.amount, 0)), 1)
+    // 凡例は全月分を通して、金額合計の多い順にまとめる（月によって出てこない科目も漏らさない）
+    const legendMap: Record<string, { color: string; total: number }> = {}
+    stackData.forEach(m => m.items.forEach(it => {
+      if (!legendMap[it.name]) legendMap[it.name] = { color: it.color, total: 0 }
+      legendMap[it.name].total += it.amount
+    }))
+    const legendItems = Object.entries(legendMap).sort((a, b) => b[1].total - a[1].total)
+    const barHeight = 220
+    return (
+      <>
+        <div className="overflow-x-auto">
+          <div className="flex items-end gap-2" style={{ height: `${barHeight + 40}px`, minWidth: `${stackData.length * 64}px` }}>
+            {stackData.map(m => {
+              const total = m.items.reduce((s, it) => s + it.amount, 0)
+              return (
+                <div key={m.month} className="flex-1 shrink-0 flex flex-col items-center gap-1" style={{ minWidth: '56px' }}>
+                  <div className="w-full flex flex-col-reverse rounded-t overflow-hidden" style={{ height: `${barHeight}px` }}>
+                    {m.items.map((it, i) => (
+                      <div key={i} style={{ height: `${maxStack > 0 ? (it.amount / maxStack) * 100 : 0}%`, backgroundColor: it.color }} />
+                    ))}
+                  </div>
+                  <p className="text-xs whitespace-nowrap" style={{ color: 'var(--text3)' }}>{m.month}</p>
+                  <p className="text-xs font-medium whitespace-nowrap" style={{ color: 'var(--text)' }}>¥{(total / 10000).toFixed(1)}万</p>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-3 justify-center mt-3 text-xs" style={{ color: 'var(--text3)' }}>
+          {legendItems.map(([name, v]) => (
+            <span key={name} className="flex items-center gap-1">
+              <span className="w-3 h-3 rounded inline-block" style={{ backgroundColor: v.color }} />{name}
+            </span>
+          ))}
+        </div>
+      </>
+    )
+  }
+
+  const renderSingleCategoryBar = (id: string) => {
+    const rows = trendCategoryData[id] ?? []
+    const name = pickerAccounts.find(a => a.id === id)?.name ?? ''
+    const max = Math.max(...rows.map(r => r.amount), 1)
+    return (
+      <>
+        <h3 className="text-xs font-medium mb-3" style={{ color: 'var(--text3)' }}>{name}の推移</h3>
+        <div className="overflow-x-auto">
+          <div className="flex items-end gap-2" style={{ height: '140px', minWidth: `${rows.length * 68}px` }}>
+            {rows.map(r => (
+              <div key={r.month} className="flex-1 shrink-0 flex flex-col items-center gap-1" style={{ minWidth: '60px' }}>
+                <div className="w-full flex items-end justify-center" style={{ height: '120px' }}>
+                  <div className="w-2/3 rounded-t" style={{ height: `${max > 0 ? Math.max(0, r.amount / max) * 100 : 0}%`, minHeight: r.amount > 0 ? '2px' : '0', backgroundColor: r.amount < 0 ? NEGATIVE_COLOR : 'var(--accent)' }} />
+                </div>
+                <p className="text-xs whitespace-nowrap" style={{ color: 'var(--text3)' }}>{r.month.slice(5)}</p>
+                <p className="text-xs font-medium whitespace-nowrap" style={{ color: r.amount < 0 ? NEGATIVE_COLOR : 'var(--text)' }}>¥{r.amount.toLocaleString()}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </>
+    )
+  }
+
+  const renderLineChart = (ids: string[]) => {
+    const months = trendCategoryData[ids[0]]?.map(r => r.month) ?? []
+    if (months.length === 0) return null
+    const width = 320
+    const height = 150
+    const padL = 8, padR = 8, padT = 10, padB = 20
+    const max = Math.max(1, ...ids.flatMap(id => (trendCategoryData[id] ?? []).map(r => r.amount)))
+    const xFor = (i: number) => padL + (i / Math.max(1, months.length - 1)) * (width - padL - padR)
+    const yFor = (v: number) => padT + (1 - v / max) * (height - padT - padB)
+    const linePalette = buildPalette(accentColor, ids.length)
+    return (
+      <>
+        <h3 className="text-xs font-medium mb-3" style={{ color: 'var(--text3)' }}>科目の比較</h3>
+        <svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" style={{ overflow: 'visible' }}>
+          {ids.map((id, i) => {
+            const rows = trendCategoryData[id] ?? []
+            const color = linePalette[i]
+            const points = rows.map((r, j) => `${xFor(j)},${yFor(r.amount)}`).join(' ')
+            return (
+              <g key={id}>
+                <polyline points={points} fill="none" stroke={color} strokeWidth="2" />
+                {rows.map((r, j) => (
+                  <circle key={j} cx={xFor(j)} cy={yFor(r.amount)} r="2.5" fill={color} />
+                ))}
+              </g>
+            )
+          })}
+          {months.map((m, j) => (
+            <text key={m} x={xFor(j)} y={height - 4} textAnchor="middle" fontSize="8" fill="var(--text3)">{m.slice(5)}月</text>
+          ))}
+        </svg>
+        <div className="flex flex-wrap gap-3 justify-center mt-3 text-xs" style={{ color: 'var(--text3)' }}>
+          {ids.map((id, i) => (
+            <span key={id} className="flex items-center gap-1">
+              <span className="w-3 h-3 rounded inline-block" style={{ backgroundColor: linePalette[i] }} />
+              {pickerAccounts.find(a => a.id === id)?.name ?? ''}
+            </span>
+          ))}
+        </div>
+      </>
+    )
+  }
+
+  const renderPieChart = (cats: CategoryTotal[] = categoryTotals, groupLabelFor?: (name: string) => string, totalOverride?: number) => {
+    if (cats.length === 0) return null
+    const pieTotal = totalOverride ?? grandTotal
     const size = 200
     const r = 80
     const cx = size / 2
     const cy = size / 2
     let startAngle = -Math.PI / 2
-    const slices = categoryTotals.map(cat => {
-      const angle = grandTotal > 0 ? (cat.total / grandTotal) * 2 * Math.PI : 0
+    const slices = cats.map(cat => {
+      const angle = pieTotal > 0 ? (cat.total / pieTotal) * 2 * Math.PI : 0
       const endAngle = startAngle + angle
       const x1 = cx + r * Math.cos(startAngle)
       const y1 = cy + r * Math.sin(startAngle)
@@ -169,183 +478,337 @@ export default function AnalyticsPage() {
       startAngle = endAngle
       return slice
     })
+    const showSelected = selectedSlice && cats.some(c => c.name === selectedSlice.name)
     return (
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
         {slices.map((s, i) => (
-          <path key={i} d={s.d} fill={s.color} stroke="var(--bg)" strokeWidth="2" />
+          <path key={i} d={s.d} fill={s.color} stroke="var(--bg)" strokeWidth={selectedSlice?.name === s.name ? 3 : 2}
+            style={{ cursor: 'pointer', opacity: selectedSlice && selectedSlice.name !== s.name ? 0.55 : 1 }}
+            onClick={() => setSelectedSlice(prev => prev?.name === s.name ? null : { name: s.name, groupLabel: groupLabelFor ? groupLabelFor(s.name) : '', total: s.total })} />
         ))}
-        <circle cx={cx} cy={cy} r={45} fill="var(--bg2)" />
-        <text x={cx} y={cy - 6} textAnchor="middle" fontSize="10" fill="var(--text3)">合計</text>
-        <text x={cx} y={cy + 10} textAnchor="middle" fontSize="11" fontWeight="bold" fill="var(--text)">
-          ¥{(grandTotal / 10000).toFixed(1)}万
-        </text>
+        <circle cx={cx} cy={cy} r={45} fill="var(--bg2)" style={{ pointerEvents: 'none' }} />
+        {showSelected && selectedSlice ? (
+          <>
+            <text x={cx} y={cy - 8} textAnchor="middle" fontSize="10" fill="var(--text3)" style={{ pointerEvents: 'none' }}>{selectedSlice.name}</text>
+            {selectedSlice.groupLabel && (
+              <text x={cx} y={cy + 5} textAnchor="middle" fontSize="9" fill="var(--accent)" style={{ pointerEvents: 'none' }}>{selectedSlice.groupLabel}</text>
+            )}
+            <text x={cx} y={cy + 19} textAnchor="middle" fontSize="10" fontWeight="bold" fill="var(--text)" style={{ pointerEvents: 'none' }}>
+              ¥{(selectedSlice.total / 10000).toFixed(1)}万
+            </text>
+          </>
+        ) : (
+          <>
+            <text x={cx} y={cy - 6} textAnchor="middle" fontSize="10" fill="var(--text3)" style={{ pointerEvents: 'none' }}>合計</text>
+            <text x={cx} y={cy + 10} textAnchor="middle" fontSize="11" fontWeight="bold" fill="var(--text)" style={{ pointerEvents: 'none' }}>
+              ¥{(pieTotal / 10000).toFixed(1)}万
+            </text>
+          </>
+        )}
       </svg>
     )
   }
 
-  const maxVal = Math.max(...monthlyData.map(m => Math.max(m.expense, m.income)), 1)
-  const balance = totalIncome - totalExpense
+  // 科目名タップで、その場に今月の明細（取引一覧）を開閉する
+  const toggleCategoryDetail = async (cat: CategoryTotal, accountId: string) => {
+    if (detailOpenName === cat.name) { setDetailOpenName(null); return }
+    setDetailOpenName(cat.name)
+    if (detailItems[cat.name]) return
+    setDetailLoadingName(cat.name)
+    const col = tab === 'income' ? 'credit_amount' : 'debit_amount'
+    const { data } = await supabase
+      .from('journal_entries')
+      .select(`${col}, transactions!inner(id, date, description)`)
+      .eq('account_id', accountId)
+      .gt(col, 0)
+      .gte('transactions.date', `${month}-01`)
+      .lte('transactions.date', monthEndStr(month))
+      .order('transactions(date)', { ascending: false })
+    if (data) {
+      const map: Record<string, { txnId: string; date: string; description: string; amount: number }> = {}
+      const order: string[] = []
+      data.forEach((e: any) => {
+        const txnId = e.transactions?.id ?? ''
+        const key = `${e.transactions?.date}|||${e.transactions?.description}|||${txnId}`
+        if (!map[key]) { map[key] = { txnId, date: e.transactions?.date ?? '', description: e.transactions?.description ?? '', amount: 0 }; order.push(key) }
+        map[key].amount += e[col] ?? 0
+      })
+      setDetailItems(prev => ({ ...prev, [cat.name]: order.map(k => map[k]) }))
+    }
+    setDetailLoadingName(null)
+  }
+
+  const renderCategoryRow = (cat: CategoryTotal, denom: number) => {
+    const diff = cat.total - cat.prevTotal
+    const hasBudget = cat.budget > 0
+    const budgetPct = hasBudget ? Math.round((cat.total / cat.budget) * 100) : 0
+    const accountId = pickerAccounts.find(a => a.name === cat.name)?.id
+    const isOpen = detailOpenName === cat.name
+    return (
+      <div key={cat.name}>
+        <div className="flex justify-between text-sm mb-1">
+          <button type="button" onClick={() => accountId && toggleCategoryDetail(cat, accountId)}
+            disabled={!accountId} className="flex items-center gap-2 min-w-0 active:opacity-70">
+            <span className="w-3 h-3 rounded-full inline-block shrink-0" style={{ background: cat.color }} />
+            <span className="truncate underline decoration-dotted underline-offset-2" style={{ color: 'var(--text)' }}>{cat.name}</span>
+            <span className="text-[10px] shrink-0" style={{ color: 'var(--text3)' }}>{isOpen ? '▲' : '▼'}</span>
+          </button>
+          <div className="text-right">
+            <span className="font-medium" style={{ color: 'var(--text)' }}>¥{cat.total.toLocaleString()}</span>
+            {cat.prevTotal > 0 && (
+              <span className="text-xs ml-2" style={{ color: diff > 0 ? '#f87171' : '#34d399' }}>
+                {diff > 0 ? '▲' : '▼'}¥{Math.abs(diff).toLocaleString()}
+              </span>
+            )}
+          </div>
+        </div>
+        <div className="rounded-full h-1.5 relative" style={{ backgroundColor: 'var(--bg3)' }}>
+          <div className="rounded-full h-1.5" style={{ width: `${denom > 0 ? Math.min((cat.total / denom) * 100, 100) : 0}%`, background: cat.color }} />
+          {hasBudget && (
+            <div className="absolute top-0 h-1.5 w-0.5 rounded" style={{ left: `${Math.min((cat.budget / (denom || cat.budget)) * 100, 100)}%`, backgroundColor: 'var(--text2)' }} />
+          )}
+        </div>
+        <div className="flex justify-between text-xs mt-0.5">
+          <span style={{ color: 'var(--text3)' }}>{denom > 0 ? Math.round((cat.total / denom) * 100) : 0}%</span>
+          {hasBudget && (
+            <span style={{ color: budgetPct > 100 ? '#f87171' : 'var(--text3)' }}>
+              予算¥{cat.budget.toLocaleString()} ({budgetPct}%)
+            </span>
+          )}
+        </div>
+        {isOpen && (
+          <div className="rounded-xl border mt-2 overflow-hidden" style={{ borderColor: 'var(--border)' }}>
+            {detailLoadingName === cat.name ? (
+              <p className="text-xs text-center py-3" style={{ color: 'var(--text3)' }}>読み込み中...</p>
+            ) : (detailItems[cat.name] ?? []).length === 0 ? (
+              <p className="text-xs text-center py-3" style={{ color: 'var(--text3)' }}>この月の明細はありません</p>
+            ) : (
+              <>
+                {(detailItems[cat.name] ?? []).map(d => (
+                  <div key={d.txnId + d.date} onClick={() => router.push(`/dashboard/transactions/${d.txnId}`)}
+                    className="flex justify-between items-center px-3 py-2 border-t cursor-pointer active:opacity-70"
+                    style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg2)' }}>
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium truncate" style={{ color: 'var(--text)' }}>{d.description || '（内容なし）'}</p>
+                      <p className="text-xs" style={{ color: 'var(--text3)' }}>{d.date}</p>
+                    </div>
+                    <p className="text-xs font-medium shrink-0 ml-2" style={{ color: 'var(--text2)' }}>¥{d.amount.toLocaleString()}</p>
+                  </div>
+                ))}
+                {accountId && (
+                  <button onClick={() => router.push(`/dashboard/ledger?account=${accountId}&month=${month}&from=analytics`)}
+                    className="w-full text-center py-2 text-xs border-t" style={{ borderColor: 'var(--border)', color: 'var(--accent)', backgroundColor: 'var(--bg2)' }}>
+                    総勘定元帳で見る ›
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    )
+  }
 
   return (
     <Page>
       <Header title="集計・グラフ" backPath="/dashboard" />
-      <main className="max-w-lg mx-auto p-4 flex flex-col gap-4">
+      <main className="max-w-lg md:max-w-2xl mx-auto p-4 flex flex-col gap-4">
 
-        {/* 月選択 */}
+        {/* 月選択 + 収支サマリー（1つの枠にまとめる） */}
         <div className="rounded-2xl border p-4" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
-          <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text3)' }}>対象月</label>
-          <input
-            type="month" value={month} onChange={e => setMonth(e.target.value)}
-            className="rounded-xl border px-3 py-2 text-sm outline-none"
-            style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: 'var(--text)' }}
-          />
+          <div className="flex items-center justify-between mb-3">
+            <label className="text-xs font-medium" style={{ color: 'var(--text3)' }}>対象月</label>
+            <input
+              type="month" value={month} onChange={e => setMonth(e.target.value)}
+              className="rounded-xl border px-3 py-2 text-sm outline-none"
+              style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: 'var(--text)' }}
+            />
+          </div>
+          <div className="flex rounded-lg overflow-hidden border text-xs mb-3" style={{ borderColor: 'var(--border)' }}>
+            {(['month', 'year'] as const).map(p => (
+              <button key={p} onClick={() => setSummaryPeriod(p)}
+                className="flex-1 py-1 font-medium"
+                style={{ backgroundColor: summaryPeriod === p ? 'var(--accent)' : 'transparent', color: summaryPeriod === p ? '#fff' : 'var(--text3)' }}>
+                {p === 'month' ? '今月' : `今年（${month.slice(0, 4)}年1月〜）`}
+              </button>
+            ))}
+          </div>
+          {(() => {
+            const inc = summaryPeriod === 'month' ? totalIncome : yearIncome
+            const exp = summaryPeriod === 'month' ? totalExpense : yearExpense
+            const bal = inc - exp
+            return (
+              <>
+                <div className="flex justify-between items-center mb-1">
+                  <span className="text-xs" style={{ color: 'var(--text3)' }}>収入</span>
+                  <span className="text-sm font-medium" style={{ color: 'var(--accent)' }}>¥{inc.toLocaleString()}</span>
+                </div>
+                <div className="flex justify-between items-center pb-2 border-b" style={{ borderColor: 'var(--border)' }}>
+                  <span className="text-xs" style={{ color: 'var(--text3)' }}>支出</span>
+                  <span className="text-sm font-medium" style={{ color: 'var(--text)' }}>¥{exp.toLocaleString()}</span>
+                </div>
+                <div className="flex justify-between items-center pt-2">
+                  <span className="text-xs" style={{ color: 'var(--text3)' }}>収支</span>
+                  <span className="text-base font-bold" style={{ color: bal >= 0 ? 'var(--accent)' : 'var(--text)' }}>
+                    {bal >= 0 ? '+' : ''}¥{bal.toLocaleString()}
+                  </span>
+                </div>
+              </>
+            )
+          })()}
         </div>
 
-        {/* 収支サマリー */}
-        <div className="grid grid-cols-2 gap-3">
-          <div className="rounded-2xl border p-4 text-center" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
-            <p className="text-xs mb-1" style={{ color: 'var(--text3)' }}>支出</p>
-            <p className="text-xl font-bold" style={{ color: 'var(--text)' }}>¥{totalExpense.toLocaleString()}</p>
-          </div>
-          <div className="rounded-2xl border p-4 text-center" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
-            <p className="text-xs mb-1" style={{ color: 'var(--text3)' }}>収入</p>
-            <p className="text-xl font-bold" style={{ color: 'var(--accent)' }}>¥{totalIncome.toLocaleString()}</p>
-          </div>
-        </div>
-        <div className="rounded-2xl border p-4 text-center" style={{ backgroundColor: 'var(--bg2)', borderColor: balance >= 0 ? 'var(--accent)' : 'var(--border)' }}>
-          <p className="text-xs mb-1" style={{ color: 'var(--text3)' }}>収支バランス</p>
-          <p className="text-2xl font-bold" style={{ color: balance >= 0 ? 'var(--accent)' : 'var(--text)' }}>
-            {balance >= 0 ? '+' : ''}¥{balance.toLocaleString()}
-          </p>
-        </div>
-
-        {/* タブ */}
+        {/* タブ：種別（支出・収入・資産・負債）と表示（内訳・推移）の2軸 */}
         <div className="grid grid-cols-4 rounded-2xl overflow-hidden border" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
-          {(['expense', 'income', 'trend', 'yearly'] as const).map(t => (
+          {(['expense', 'income', 'asset', 'liability'] as const).map(t => (
             <button key={t} onClick={() => setTab(t)}
               className="py-2.5 text-xs font-medium transition-colors"
               style={{ backgroundColor: tab === t ? 'var(--accent)' : 'transparent', color: tab === t ? '#fff' : 'var(--text3)' }}>
-              {t === 'expense' ? '支出' : t === 'income' ? '収入' : t === 'trend' ? '推移' : '年間'}
+              {t === 'expense' ? '支出' : t === 'income' ? '収入' : t === 'asset' ? '資産' : '負債'}
+            </button>
+          ))}
+        </div>
+        <div className="grid grid-cols-2 rounded-2xl overflow-hidden border" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
+          {(['breakdown', 'trend'] as const).map(v => (
+            <button key={v} onClick={() => setViewSection(v)}
+              className="py-2.5 text-xs font-medium transition-colors"
+              style={{ backgroundColor: viewSection === v ? 'var(--accent)' : 'transparent', color: viewSection === v ? '#fff' : 'var(--text3)' }}>
+              {v === 'breakdown' ? '内訳' : '推移'}
             </button>
           ))}
         </div>
 
         {loading ? (
           <p className="text-center py-8" style={{ color: 'var(--text3)' }}>読み込み中...</p>
-        ) : tab === 'yearly' ? (
-          <div className="rounded-2xl border p-4" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
-            <h2 className="text-xs font-medium mb-3" style={{ color: 'var(--text3)' }}>{month.slice(0, 4)}年 年間合計</h2>
-            <div className="flex flex-col gap-2">
-              {monthlyData.map(m => (
-                <div key={m.month} className="flex items-center gap-3">
-                  <span className="text-xs w-8 shrink-0" style={{ color: 'var(--text3)' }}>{m.month}月</span>
-                  <div className="flex-1 flex flex-col gap-0.5">
-                    <div className="flex items-center gap-2">
-                      <div className="flex-1 rounded-full h-1.5" style={{ backgroundColor: 'var(--bg3)' }}>
-                        <div className="rounded-full h-1.5 opacity-70" style={{ width: `${maxVal > 0 ? (m.expense / maxVal) * 100 : 0}%`, backgroundColor: 'var(--text2)' }} />
-                      </div>
-                      <span className="text-xs w-20 text-right" style={{ color: 'var(--text)' }}>¥{m.expense.toLocaleString()}</span>
+        ) : viewSection === 'breakdown' && isBalanceTab ? (
+          (() => {
+            const stack = stackByTab[tab]
+            const balCats = balanceCategoryTotals(stack)
+            const balTotal = balCats.reduce((s, c) => s + c.total, 0)
+            return (
+              <div className="rounded-2xl border p-4" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
+                <h2 className="text-xs font-medium mb-3" style={{ color: 'var(--text3)' }}>
+                  {tab === 'asset' ? '資産科目別内訳' : '負債科目別内訳'}（{month.replace('-', '年')}月末時点）
+                </h2>
+                {balCats.length === 0 ? (
+                  <p className="text-center py-4" style={{ color: 'var(--text3)' }}>データがありません</p>
+                ) : (
+                  <>
+                    <div className="flex justify-center mb-4">{renderPieChart(balCats, undefined, balTotal)}</div>
+                    <div className="flex flex-col gap-3">
+                      {balCats.map(cat => renderCategoryRow(cat, balTotal))}
                     </div>
-                    <div className="flex items-center gap-2">
-                      <div className="flex-1 rounded-full h-1.5" style={{ backgroundColor: 'var(--bg3)' }}>
-                        <div className="rounded-full h-1.5" style={{ width: `${maxVal > 0 ? (m.income / maxVal) * 100 : 0}%`, backgroundColor: 'var(--accent)' }} />
-                      </div>
-                      <span className="text-xs w-20 text-right" style={{ color: 'var(--accent)' }}>¥{m.income.toLocaleString()}</span>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div className="mt-4 pt-3 border-t flex justify-between" style={{ borderColor: 'var(--border)' }}>
-              <div className="text-center">
-                <p className="text-xs" style={{ color: 'var(--text3)' }}>年間支出</p>
-                <p className="text-sm font-bold" style={{ color: 'var(--text)' }}>¥{monthlyData.reduce((s, m) => s + m.expense, 0).toLocaleString()}</p>
+                  </>
+                )}
               </div>
-              <div className="text-center">
-                <p className="text-xs" style={{ color: 'var(--text3)' }}>年間収入</p>
-                <p className="text-sm font-bold" style={{ color: 'var(--accent)' }}>¥{monthlyData.reduce((s, m) => s + m.income, 0).toLocaleString()}</p>
-              </div>
-              <div className="text-center">
-                <p className="text-xs" style={{ color: 'var(--text3)' }}>年間収支</p>
-                {(() => { const b = monthlyData.reduce((s, m) => s + m.income - m.expense, 0); return <p className="text-sm font-bold" style={{ color: b >= 0 ? 'var(--accent)' : '#f87171' }}>{b >= 0 ? '+' : ''}¥{b.toLocaleString()}</p> })()}
-              </div>
-            </div>
-          </div>
-        ) : tab === 'trend' ? (
+            )
+          })()
+        ) : viewSection === 'breakdown' ? (
           <div className="rounded-2xl border p-4" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
-            <h2 className="text-xs font-medium mb-4" style={{ color: 'var(--text3)' }}>過去6ヶ月の推移</h2>
-            <div className="flex items-end gap-2" style={{ height: '140px' }}>
-              {monthlyData.map(m => (
-                <div key={m.month} className="flex-1 flex flex-col items-center gap-1">
-                  <div className="w-full flex gap-0.5 items-end" style={{ height: '120px' }}>
-                    <div className="flex-1 rounded-t opacity-70"
-                      style={{ height: `${maxVal > 0 ? (m.expense / maxVal) * 100 : 0}%`, minHeight: m.expense > 0 ? '2px' : '0', backgroundColor: 'var(--text3)' }} />
-                    <div className="flex-1 rounded-t"
-                      style={{ height: `${maxVal > 0 ? (m.income / maxVal) * 100 : 0}%`, minHeight: m.income > 0 ? '2px' : '0', backgroundColor: 'var(--accent)' }} />
-                  </div>
-                  <p className="text-xs" style={{ color: 'var(--text3)' }}>{m.month}</p>
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="text-xs font-medium" style={{ color: 'var(--text3)' }}>
+                {tab === 'expense' ? '支出科目別内訳' : '収入科目別内訳'}
+              </h2>
+              <div className="flex rounded-lg overflow-hidden border text-xs" style={{ borderColor: 'var(--border)' }}>
+                {(['grouped', 'ranked'] as const).map(vm => (
+                  <button key={vm} onClick={() => setViewMode(vm)}
+                    className="px-2.5 py-1 font-medium"
+                    style={{ backgroundColor: viewMode === vm ? 'var(--accent)' : 'transparent', color: viewMode === vm ? '#fff' : 'var(--text3)' }}>
+                    {vm === 'grouped' ? 'グループ別' : '金額順'}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {categoryTotals.length === 0 ? (
+              <p className="text-center py-4" style={{ color: 'var(--text3)' }}>この月のデータはありません</p>
+            ) : viewMode === 'ranked' ? (
+              <>
+                <div className="flex justify-center mb-4">{renderPieChart(categoryTotals, groupLabelFor)}</div>
+                <div className="flex flex-col gap-3">
+                  {categoryTotals.map(cat => renderCategoryRow(cat, grandTotal))}
                 </div>
-              ))}
-            </div>
-            <div className="flex gap-4 justify-center mt-2 text-xs" style={{ color: 'var(--text3)' }}>
-              <span className="flex items-center gap-1">
-                <span className="w-3 h-3 rounded inline-block opacity-70" style={{ backgroundColor: 'var(--text3)' }} />支出
-              </span>
-              <span className="flex items-center gap-1">
-                <span className="w-3 h-3 rounded inline-block" style={{ backgroundColor: 'var(--accent)' }} />収入
-              </span>
-            </div>
+              </>
+            ) : (() => {
+              const groupNames = tab === 'expense' ? ['固定費', '生活費', '特別費'] : ['定期収入', '臨時収入']
+              const groupsWithCats = groupNames.map(groupName => ({
+                groupName,
+                cats: categoryTotals.filter(cat => groupLabelFor(cat.name) === groupName),
+              }))
+              const orderedCats = groupsWithCats.flatMap(g => g.cats)
+              return (
+              <>
+                <div className="flex justify-center mb-4">{renderPieChart(orderedCats, groupLabelFor)}</div>
+                <div className="flex flex-col gap-5">
+                {groupsWithCats.map(({ groupName, cats: groupCats }) => {
+                  const groupTotal = groupCats.reduce((s, c) => s + c.total, 0)
+                  const pct = grandTotal > 0 ? Math.round((groupTotal / grandTotal) * 100) : 0
+                  return (
+                    <div key={groupName}>
+                      <div className="flex justify-between items-center mb-2 pb-1.5 border-b" style={{ borderColor: 'var(--border)' }}>
+                        <span className="text-sm font-bold" style={{ color: groupName === '特別費' ? '#b45309' : 'var(--text)' }}>{groupName}</span>
+                        <span className="text-sm font-bold" style={{ color: 'var(--text)' }}>¥{groupTotal.toLocaleString()}（{pct}%）</span>
+                      </div>
+                      {groupCats.length === 0 ? (
+                        <p className="text-xs text-center py-2" style={{ color: 'var(--text3)' }}>データなし</p>
+                      ) : (
+                        <div className="flex flex-col gap-3">
+                          {groupCats.map(cat => renderCategoryRow(cat, groupTotal))}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+                </div>
+              </>
+              )
+            })()}
           </div>
         ) : (
           <div className="rounded-2xl border p-4" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
-            <h2 className="text-xs font-medium mb-3" style={{ color: 'var(--text3)' }}>
-              {tab === 'expense' ? '支出' : '収入'}カテゴリ別内訳
-            </h2>
-            {categoryTotals.length === 0 ? (
-              <p className="text-center py-4" style={{ color: 'var(--text3)' }}>この月のデータはありません</p>
-            ) : (
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="text-xs font-medium" style={{ color: 'var(--text3)' }}>科目を選ぶと比較できます（0件で全体の内訳）</h2>
+              <div className="flex rounded-lg overflow-hidden border text-xs shrink-0" style={{ borderColor: 'var(--border)' }}>
+                {([6, 12] as const).map(p => (
+                  <button key={p} onClick={() => setTrendMonths(p)}
+                    className="px-2.5 py-1 font-medium"
+                    style={{ backgroundColor: trendMonths === p ? 'var(--accent)' : 'transparent', color: trendMonths === p ? '#fff' : 'var(--text3)' }}>
+                    {p}ヶ月
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2 mb-4">
+              {(() => { const chipPalette = buildPalette(accentColor, Math.max(trendCategoryIds.length, 1)); return pickerAccounts.map(acc => {
+                const idx = trendCategoryIds.indexOf(acc.id)
+                const isSelected = idx >= 0
+                const chipColor = isSelected ? chipPalette[idx] : ''
+                return (
+                  <button key={acc.id} onClick={() => toggleTrendCategory(acc.id)}
+                    className="px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors"
+                    style={{
+                      backgroundColor: isSelected ? chipColor : 'var(--bg3)',
+                      borderColor: isSelected ? chipColor : 'var(--border)',
+                      color: isSelected ? '#fff' : 'var(--text2)',
+                    }}>
+                    {acc.name}
+                  </button>
+                )
+              }) })()}
+            </div>
+
+            {trendCategoryIds.length === 0 ? (
               <>
-                <div className="flex justify-center mb-4">{renderPieChart()}</div>
-                <div className="flex flex-col gap-3">
-                  {categoryTotals.map(cat => {
-                    const diff = cat.total - cat.prevTotal
-                    const hasBudget = cat.budget > 0
-                    const budgetPct = hasBudget ? Math.round((cat.total / cat.budget) * 100) : 0
-                    return (
-                      <div key={cat.name}>
-                        <div className="flex justify-between text-sm mb-1">
-                          <span className="flex items-center gap-2">
-                            <span className="w-3 h-3 rounded-full inline-block shrink-0" style={{ background: cat.color }} />
-                            <span style={{ color: 'var(--text)' }}>{cat.name}</span>
-                          </span>
-                          <div className="text-right">
-                            <span className="font-medium" style={{ color: 'var(--text)' }}>¥{cat.total.toLocaleString()}</span>
-                            {cat.prevTotal > 0 && (
-                              <span className="text-xs ml-2" style={{ color: diff > 0 ? '#f87171' : '#34d399' }}>
-                                {diff > 0 ? '▲' : '▼'}¥{Math.abs(diff).toLocaleString()}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                        <div className="rounded-full h-1.5 relative" style={{ backgroundColor: 'var(--bg3)' }}>
-                          <div className="rounded-full h-1.5" style={{ width: `${grandTotal > 0 ? Math.min((cat.total / grandTotal) * 100, 100) : 0}%`, background: cat.color }} />
-                          {hasBudget && (
-                            <div className="absolute top-0 h-1.5 w-0.5 rounded" style={{ left: `${Math.min((cat.budget / (grandTotal || cat.budget)) * 100, 100)}%`, backgroundColor: 'var(--text2)' }} />
-                          )}
-                        </div>
-                        <div className="flex justify-between text-xs mt-0.5">
-                          <span style={{ color: 'var(--text3)' }}>{grandTotal > 0 ? Math.round((cat.total / grandTotal) * 100) : 0}%</span>
-                          {hasBudget && (
-                            <span style={{ color: budgetPct > 100 ? '#f87171' : 'var(--text3)' }}>
-                              予算¥{cat.budget.toLocaleString()} ({budgetPct}%)
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
+                <h3 className="text-xs font-medium mb-3" style={{ color: 'var(--text3)' }}>
+                  {tab === 'expense' ? '全体の推移（支出の内訳・積み上げ）' : tab === 'income' ? '全体の推移（収入の内訳・積み上げ）' : tab === 'asset' ? '資産の内訳（月末残高・積み上げ）' : '負債の内訳（月末残高・積み上げ）'}
+                </h3>
+                {renderStackedBar(stackByTab[tab])}
               </>
+            ) : trendLoading ? (
+              <p className="text-sm text-center py-8" style={{ color: 'var(--text3)' }}>読み込み中...</p>
+            ) : trendCategoryIds.length === 1 ? (
+              renderSingleCategoryBar(trendCategoryIds[0])
+            ) : (
+              renderLineChart(trendCategoryIds)
             )}
           </div>
         )}

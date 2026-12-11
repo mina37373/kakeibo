@@ -7,8 +7,8 @@ export type ThemeId = string
 export const THEMES: { id: string; label: string; preview: string; category: string; vars: Record<string, string> }[] = [
   // --- ライト系 ---
   {
-    id: 'light', label: 'クリーン', preview: '#f8fafc', category: 'ライト',
-    vars: { '--bg': '#f8fafc', '--bg2': '#ffffff', '--bg3': '#f1f5f9', '--border': '#e2e8f0', '--text': '#0f172a', '--text2': '#475569', '--text3': '#94a3b8', '--accent': '#3b82f6' },
+    id: 'light', label: 'クリーン', preview: '#f1f5f9', category: 'ライト',
+    vars: { '--bg': '#f1f5f9', '--bg2': '#ffffff', '--bg3': '#e9eef4', '--border': '#e2e8f0', '--text': '#0f172a', '--text2': '#475569', '--text3': '#64748b', '--accent': '#3b82f6' },
   },
   {
     id: 'light-warm', label: 'ウォーム', preview: '#faf8f5', category: 'ライト',

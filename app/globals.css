@@ -1,20 +1,28 @@
 @import "tailwindcss";
 
 :root {
-  --bg: #f8fafc;
+  --bg: #f1f5f9;
   --bg2: #ffffff;
-  --bg3: #f1f5f9;
+  --bg3: #e9eef4;
   --border: #e2e8f0;
   --text: #0f172a;
   --text2: #475569;
-  --text3: #94a3b8;
+  --text3: #64748b;
   --accent: #3b82f6;
 }
 
 body {
   background-color: var(--bg);
   color: var(--text);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Kaku Gothic ProN",
+    "Hiragino Sans", "Yu Gothic UI", "Yu Gothic", Meiryo, Roboto, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* カード類（rounded-2xl + border の組み合わせ）に共通でうっすら影をつけて、
+   枠線だけの平坦な見た目より少し立体感を出す */
+.rounded-2xl.border {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 4px 10px rgba(0, 0, 0, 0.045);
 }
 
 input[type="date"] {
@@ -23,6 +31,15 @@ input[type="date"] {
   min-width: 0;
   -webkit-appearance: none;
   appearance: none;
+}
+
+/* iPhoneのSafariは、input/select/textareaの文字が16px未満だとフォーカス時に自動でズームインしてしまう。
+   スマホ幅のときだけ16px以上を強制して、入力するたびに勝手に拡大されるのを防ぐ
+   （TailwindのtextサイズクラスがCSS上より優先されるため!importantが必要） */
+@media (max-width: 768px) {
+  input, select, textarea {
+    font-size: 16px !important;
+  }
 }
 
 @media print {

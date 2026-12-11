@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { Page, Header } from '@/components/ui'
 import { useHousehold } from '@/lib/household'
+import { TrendingUp, Coins, Gift, Settings } from 'lucide-react'
 
 type Account = { id: string; name: string; type: string }
 type TxnRow = {
@@ -16,6 +17,10 @@ type ActionType = 'buy' | 'sell' | 'dividend' | null
 
 const KIND_LABEL: Record<string, string> = { buy: '買付', sell: '売却', dividend: '配当', other: '取引' }
 const KIND_COLOR: Record<string, string> = { buy: 'var(--accent)', sell: '#f87171', dividend: '#22c55e', other: 'var(--text3)' }
+
+// date.toISOString()はUTCに変換されるため、日本時間などUTCより進んだタイムゾーンでは
+// ローカル日付の0時が前日にずれてしまう。ローカルの年月日をそのまま文字列化する
+const toDateStr = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
 export default function InvestmentsPage() {
   const router = useRouter()
@@ -34,7 +39,7 @@ export default function InvestmentsPage() {
 
   // フォーム
   const [amount, setAmount] = useState('')
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10))
+  const [date, setDate] = useState(toDateStr(new Date()))
   const [description, setDescription] = useState('')
   const [fromAccountId, setFromAccountId] = useState('')
   const [toAccountId, setToAccountId] = useState('')
@@ -153,7 +158,7 @@ export default function InvestmentsPage() {
     }
 
     setAmount(''); setDescription(''); setFromAccountId(''); setToAccountId('')
-    setDate(new Date().toISOString().slice(0, 10))
+    setDate(toDateStr(new Date()))
     setAction(null)
     setSavingAction(false)
     await fetchBalances(investAccountIds)
@@ -172,7 +177,7 @@ export default function InvestmentsPage() {
         <Header title="投資管理" backPath="/dashboard" />
         <main className="max-w-lg mx-auto p-4 flex flex-col gap-4">
           <div className="rounded-2xl border p-6 text-center flex flex-col gap-4" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
-            <p className="text-2xl">📈</p>
+            <TrendingUp size={32} className="mx-auto" style={{ color: 'var(--text3)' }} />
             <p className="font-medium" style={{ color: 'var(--text)' }}>投資口座を設定しましょう</p>
             <p className="text-sm" style={{ color: 'var(--text3)' }}>
               どの口座が証券口座か選択してください。まだ口座を作っていない場合は、設定 → 資産科目から先に追加してください。
@@ -191,15 +196,15 @@ export default function InvestmentsPage() {
   return (
     <Page>
       <Header title="投資管理" backPath="/dashboard" right={
-        <button onClick={() => setShowSetup(!showSetup)} className="text-xs border rounded-lg px-3 py-1.5"
-          style={{ color: 'var(--text3)', borderColor: 'var(--border)' }}>⚙ 設定</button>
+        <button onClick={() => setShowSetup(!showSetup)} className="text-xs border rounded-lg px-3 py-1.5 flex items-center gap-1"
+          style={{ color: 'var(--text3)', borderColor: 'var(--border)' }}><Settings size={12} />設定</button>
       } />
-      <main className="max-w-lg mx-auto p-4 flex flex-col gap-4">
+      <main className="max-w-lg md:max-w-3xl mx-auto p-4 flex flex-col gap-4">
 
         {/* 口座設定パネル */}
         {showSetup && (
-          <div className="rounded-2xl border p-4 flex flex-col gap-4" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--accent)' }}>
-            <p className="text-sm font-medium" style={{ color: 'var(--text)' }}>⚙ 投資口座の設定</p>
+          <div className="rounded-2xl border p-4 flex flex-col gap-4 md:max-w-lg md:mx-auto w-full" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--accent)' }}>
+            <p className="text-sm font-medium flex items-center gap-1.5" style={{ color: 'var(--text)' }}><Settings size={14} />投資口座の設定</p>
             <div>
               <p className="text-xs mb-2" style={{ color: 'var(--text3)' }}>証券口座（資産科目から選択）</p>
               <div className="flex flex-col gap-1.5">
@@ -251,7 +256,7 @@ export default function InvestmentsPage() {
         )}
 
         {/* 合計残高カード */}
-        <div className="rounded-2xl border p-5" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
+        <div className="rounded-2xl border p-5 md:max-w-lg md:mx-auto w-full" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
           <p className="text-xs mb-1" style={{ color: 'var(--text3)' }}>投資残高合計（元本ベース）</p>
           <p className="text-3xl font-bold" style={{ color: 'var(--accent)' }}>¥{totalInvested.toLocaleString()}</p>
           <div className="flex flex-col gap-2 mt-4">
@@ -267,11 +272,11 @@ export default function InvestmentsPage() {
         </div>
 
         {/* クイックアクション */}
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-3 gap-2 md:max-w-lg md:mx-auto w-full">
           {([
-            { key: 'buy', label: '積立・買付', emoji: '📈' },
-            { key: 'sell', label: '売却', emoji: '💰' },
-            { key: 'dividend', label: '配当', emoji: '🎁' },
+            { key: 'buy', label: '積立・買付', icon: TrendingUp },
+            { key: 'sell', label: '売却', icon: Coins },
+            { key: 'dividend', label: '配当', icon: Gift },
           ] as const).map(btn => (
             <button key={btn.key}
               onClick={() => { setAction(action === btn.key ? null : btn.key); setAmount(''); setFromAccountId(''); setToAccountId('') }}
@@ -281,7 +286,7 @@ export default function InvestmentsPage() {
                 borderColor: action === btn.key ? 'var(--accent)' : 'var(--border)',
                 color: action === btn.key ? '#fff' : 'var(--text)',
               }}>
-              <span>{btn.emoji}</span>
+              <btn.icon size={18} />
               <span className="text-xs font-medium">{btn.label}</span>
             </button>
           ))}
@@ -289,9 +294,10 @@ export default function InvestmentsPage() {
 
         {/* アクションフォーム */}
         {action && (
-          <div className="rounded-2xl border p-4 flex flex-col gap-3" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--accent)' }}>
-            <p className="text-sm font-medium" style={{ color: 'var(--text)' }}>
-              {action === 'buy' ? '📈 積立・買付' : action === 'sell' ? '💰 売却' : '🎁 配当を記録'}
+          <div className="rounded-2xl border p-4 flex flex-col gap-3 md:max-w-lg md:mx-auto w-full" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--accent)' }}>
+            <p className="text-sm font-medium flex items-center gap-1.5" style={{ color: 'var(--text)' }}>
+              {action === 'buy' ? <TrendingUp size={15} /> : action === 'sell' ? <Coins size={15} /> : <Gift size={15} />}
+              {action === 'buy' ? '積立・買付' : action === 'sell' ? '売却' : '配当を記録'}
             </p>
 
             <input type="date" value={date} onChange={e => setDate(e.target.value)}
@@ -363,7 +369,7 @@ export default function InvestmentsPage() {
         )}
 
         {/* タブ */}
-        <div className="flex rounded-2xl overflow-hidden border" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
+        <div className="flex rounded-2xl overflow-hidden border md:max-w-lg md:mx-auto w-full" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
           {([['overview', '概要'], ['history', '取引履歴']] as const).map(([id, label]) => (
             <button key={id} onClick={() => setTab(id)}
               className="flex-1 py-2.5 text-xs font-medium"
@@ -375,7 +381,7 @@ export default function InvestmentsPage() {
 
         {/* 概要タブ */}
         {tab === 'overview' && (
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-3 md:max-w-lg md:mx-auto w-full">
             {investAccounts.map(a => {
               const bal = balances[a.id] ?? 0
               const accountTxns = txns.filter(t => t.kind !== 'dividend')
@@ -400,9 +406,9 @@ export default function InvestmentsPage() {
           </div>
         )}
 
-        {/* 取引履歴タブ */}
+        {/* 取引履歴タブ：スマホはカード */}
         {tab === 'history' && (
-          <div className="rounded-2xl border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
+          <div className="md:hidden rounded-2xl border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
             {txns.length === 0 ? (
               <p className="text-sm text-center py-8" style={{ color: 'var(--text3)' }}>取引履歴はありません</p>
             ) : txns.map(t => (
@@ -422,6 +428,39 @@ export default function InvestmentsPage() {
                 </p>
               </div>
             ))}
+          </div>
+        )}
+
+        {/* 取引履歴タブ：PCは罫線テーブル */}
+        {tab === 'history' && (
+          <div className="hidden md:block rounded-2xl border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
+            {txns.length === 0 ? (
+              <p className="text-sm text-center py-8" style={{ color: 'var(--text3)' }}>取引履歴はありません</p>
+            ) : (
+              <table className="w-full border-collapse">
+                <thead>
+                  <tr style={{ backgroundColor: 'var(--bg3)' }}>
+                    {['日付', '種別', '内容', '金額'].map((h, i) => (
+                      <th key={h} className={`text-[11px] font-medium px-3 py-2.5 border-b-2 text-center ${i > 0 ? 'border-l' : ''}`}
+                        style={{ borderColor: 'var(--border)', color: 'var(--text3)' }}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {txns.map((t, i) => (
+                    <tr key={t.id} onClick={() => router.push(`/dashboard/transactions/${t.id}`)}
+                      className="cursor-pointer" style={{ backgroundColor: i % 2 === 1 ? 'var(--bg2)' : 'transparent' }}>
+                      <td className="text-xs px-3 py-2.5 border-t" style={{ borderColor: 'var(--border)', color: 'var(--text3)' }}>{t.date}</td>
+                      <td className="text-xs px-3 py-2.5 border-t border-l text-center" style={{ borderColor: 'var(--border)', color: KIND_COLOR[t.kind] }}>{KIND_LABEL[t.kind]}</td>
+                      <td className="text-xs px-3 py-2.5 border-t border-l" style={{ borderColor: 'var(--border)', color: 'var(--text)' }}>{t.description || '（内容なし）'}</td>
+                      <td className="text-xs px-3 py-2.5 border-t border-l text-right tabular-nums font-medium" style={{ borderColor: 'var(--border)', color: KIND_COLOR[t.kind] }}>
+                        {t.kind === 'sell' || t.kind === 'dividend' ? '+' : '-'}¥{t.amount.toLocaleString()}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
           </div>
         )}
       </main>

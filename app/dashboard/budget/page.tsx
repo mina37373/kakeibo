@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { Page, Header } from '@/components/ui'
 import { useHousehold } from '@/lib/household'
+import { monthEndStr } from '@/lib/date'
 
 type Account = { id: string; name: string }
 type BudgetItem = {
@@ -20,7 +21,8 @@ export default function BudgetPage() {
   const router = useRouter()
   const [budgets, setBudgets] = useState<BudgetItem[]>([])
   const [accounts, setAccounts] = useState<Account[]>([])
-  const [month, setMonth] = useState(new Date().toISOString().slice(0, 7))
+  const today0 = new Date()
+  const [month, setMonth] = useState(`${today0.getFullYear()}-${String(today0.getMonth() + 1).padStart(2, '0')}`)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editAmount, setEditAmount] = useState('')
   const [newAccountId, setNewAccountId] = useState('')
@@ -44,7 +46,7 @@ export default function BudgetPage() {
       .from('journal_entries')
       .select('debit_amount, account_id, transactions!inner(date)')
       .gte('transactions.date', `${month}-01`)
-      .lte('transactions.date', `${month}-31`)
+      .lte('transactions.date', monthEndStr(month))
       .gt('debit_amount', 0)
 
     const actualMap: Record<string, number> = {}
@@ -87,7 +89,7 @@ export default function BudgetPage() {
   return (
     <Page>
       <Header title="予算管理" backPath="/dashboard" right={monthInput} />
-      <main className="max-w-lg mx-auto p-4 flex flex-col gap-4">
+      <main className="max-w-lg md:max-w-3xl mx-auto p-4 flex flex-col gap-4">
 
         {/* サマリー */}
         <div className="rounded-2xl border p-4" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
@@ -136,8 +138,8 @@ export default function BudgetPage() {
           </div>
         </div>
 
-        {/* 予算一覧 */}
-        <div className="flex flex-col gap-2">
+        {/* 予算一覧：スマホはカード */}
+        <div className="md:hidden flex flex-col gap-2">
           {budgets.length === 0 ? (
             <p className="text-center py-8" style={{ color: 'var(--text3)' }}>この月の予算はまだありません</p>
           ) : budgets.map(b => {
@@ -180,6 +182,69 @@ export default function BudgetPage() {
               </div>
             )
           })}
+        </div>
+
+        {/* 予算一覧：PCは罫線テーブル */}
+        <div className="hidden md:block rounded-2xl border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
+          {budgets.length === 0 ? (
+            <p className="text-center py-8" style={{ color: 'var(--text3)' }}>この月の予算はまだありません</p>
+          ) : (
+            <table className="w-full border-collapse">
+              <thead>
+                <tr style={{ backgroundColor: 'var(--bg3)' }}>
+                  {['科目', '予算', '実績', '進捗', '残り／オーバー', ''].map((h, i) => (
+                    <th key={h} className={`text-[11px] font-medium px-3 py-2.5 border-b-2 text-center ${i > 0 ? 'border-l' : ''}`}
+                      style={{ borderColor: 'var(--border)', color: 'var(--text3)' }}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {budgets.map((b, i) => {
+                  const actual = b.actual ?? 0
+                  const ratio = b.amount > 0 ? (actual / b.amount) * 100 : 0
+                  const over = actual > b.amount
+                  const rowBg = i % 2 === 1 ? 'var(--bg2)' : 'transparent'
+                  const td = 'text-xs px-3 py-2.5 border-t border-l'
+                  const tdStyle = { borderColor: 'var(--border)' as const }
+                  return (
+                    <tr key={b.id} style={{ backgroundColor: rowBg }}>
+                      <td className={td} style={{ ...tdStyle, borderLeft: 'none', color: 'var(--text)' }}>{b.accounts?.name}</td>
+                      <td className={`${td} text-right tabular-nums`} style={{ ...tdStyle, color: 'var(--text3)' }}>¥{b.amount.toLocaleString()}</td>
+                      <td className={`${td} text-right tabular-nums`} style={{ ...tdStyle, color: over ? 'var(--text)' : 'var(--accent)' }}>¥{actual.toLocaleString()}</td>
+                      <td className={td} style={{ ...tdStyle }}>
+                        <div className="rounded-full h-1.5 w-28 mx-auto" style={{ backgroundColor: 'var(--bg3)' }}>
+                          <div className="rounded-full h-1.5 transition-all"
+                            style={{ width: `${Math.min(ratio, 100)}%`, backgroundColor: 'var(--accent)', opacity: over ? 0.5 : 1 }} />
+                        </div>
+                      </td>
+                      <td className={`${td} text-right tabular-nums`} style={{ ...tdStyle, color: over ? 'var(--text2)' : 'var(--text3)' }}>
+                        {over ? `¥${(actual - b.amount).toLocaleString()} オーバー` : `残り ¥${(b.amount - actual).toLocaleString()}`}
+                      </td>
+                      <td className={td} style={{ ...tdStyle }}>
+                        <div className="flex items-center justify-center gap-2">
+                          {editingId === b.id ? (
+                            <>
+                              <input type="text" inputMode="numeric" value={editAmount ? Number(editAmount).toLocaleString() : ''} onChange={e => setEditAmount(e.target.value.replace(/[^0-9]/g, ''))}
+                                className="w-24 rounded-lg border px-2 py-1 text-xs outline-none"
+                                style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: 'var(--text)' }} />
+                              <button onClick={() => handleUpdate(b.id)} className="text-xs shrink-0" style={{ color: 'var(--accent)' }}>保存</button>
+                            </>
+                          ) : (
+                            <>
+                              <button onClick={() => { setEditingId(b.id); setEditAmount(String(b.amount)) }}
+                                className="text-xs shrink-0" style={{ color: 'var(--text3)' }}>編集</button>
+                              <button onClick={() => handleDelete(b.id)}
+                                className="text-xs shrink-0" style={{ color: 'var(--text3)' }}>削除</button>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          )}
         </div>
       </main>
     </Page>

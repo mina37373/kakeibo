@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase'
 import { THEMES, useTheme, type ThemeId } from '@/lib/theme'
 import { Page, Header, Card, Btn, Input, Select } from '@/components/ui'
 import { useHousehold } from '@/lib/household'
+import { notifyDataChanged } from '@/lib/events'
 import {
   DndContext, closestCenter, PointerSensor, TouchSensor, useSensor, useSensors,
   type DragEndEvent,
@@ -14,15 +15,22 @@ import {
   SortableContext, verticalListSortingStrategy, useSortable, arrayMove,
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
+import {
+  Banknote, Smartphone, Landmark, Package, CreditCard, FileText, Pin, PinOff,
+  ListPlus, History, RefreshCw, Bell, Wallet, TrendingUp, Palette,
+} from 'lucide-react'
 
-type Account = { id: string; name: string; type: string; display_order: number }
-type PaymentMethod = { id: string; name: string; kind: string; closing_day?: number | null; payment_day?: number | null; sort_index?: number; debit_pm_id?: string }
+type CostType = '固定費' | '生活費' | '特別費'
+type IncomeType = '定期収入' | '臨時収入'
+type Account = { id: string; name: string; type: string; display_order: number; is_fixed?: boolean; is_deduction?: boolean; cost_type?: CostType; income_type?: IncomeType }
+type PaymentMethod = { id: string; name: string; kind: string; account_id: string; closing_day?: number | null; payment_day?: number | null; sort_index?: number; debit_pm_id?: string }
+type Recurring = { id: string; name: string; amount: number; is_active: boolean }
 
 const KIND_LABELS: Record<string, string> = {
-  cash: '現金', emoney: '電子マネー', bank: '銀行口座', credit_card: 'クレジットカード',
+  cash: '現金', emoney: '電子マネー', bank: '銀行口座', other: 'その他', credit_card: 'クレジットカード', other_liability: 'その他',
 }
-const KIND_ICONS: Record<string, string> = {
-  cash: '💴', emoney: '📱', bank: '🏦', credit_card: '💳',
+const KIND_ICONS: Record<string, typeof Banknote> = {
+  cash: Banknote, emoney: Smartphone, bank: Landmark, other: Package, credit_card: CreditCard, other_liability: FileText,
 }
 
 function SortableItem({ id, children }: { id: string; children: (handle: React.ReactNode) => React.ReactNode }) {
@@ -44,15 +52,27 @@ export default function SettingsPage() {
   const router = useRouter()
   const [accounts, setAccounts] = useState<Account[]>([])
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([])
+  const [recurrings, setRecurrings] = useState<Recurring[]>([])
   const [newAccountName, setNewAccountName] = useState('')
   const [newAccountType, setNewAccountType] = useState('expense')
+  const [newAccountCostType, setNewAccountCostType] = useState<CostType>('生活費')
+  const [newAccountIncomeType, setNewAccountIncomeType] = useState<IncomeType>('定期収入')
+  const [newAccountDeduction, setNewAccountDeduction] = useState(false)
   const [newPmName, setNewPmName] = useState('')
   const [newPmKind, setNewPmKind] = useState('cash')
   const [newClosingDay, setNewClosingDay] = useState('25')
   const [newPaymentDay, setNewPaymentDay] = useState('10')
   const [newDebitPmId, setNewDebitPmId] = useState('')
+  const [pmError, setPmError] = useState('')
   const [tab, setTab] = useState<'accounts' | 'payments' | 'theme' | 'opening' | 'alert'>('accounts')
+  const [view, setView] = useState<'menu' | 'tabs'>('menu')
+  // どのメニュー項目から来たかで、タブバーに出す項目を絞る
+  const [tabScope, setTabScope] = useState<string[]>(['accounts', 'payments', 'opening', 'theme', 'alert'])
+  // 支払い方法タブの中身を「資産科目」（現金・銀行など）と「クレジットカード」で分けて表示する
+  const [pmScope, setPmScope] = useState<'asset' | 'credit'>('asset')
   const [pinnedIds, setPinnedIds] = useState<string[]>([])
+  const [editingAccountId, setEditingAccountId] = useState<string | null>(null)
+  const [editingAccountName, setEditingAccountName] = useState('')
 
   useEffect(() => {
     setPinnedIds(JSON.parse(localStorage.getItem('pinned_accounts') ?? '[]'))
@@ -104,6 +124,8 @@ export default function SettingsPage() {
         setPaymentMethods(pms)
       }
     }
+    const { data: recs } = await supabase.from('recurring_transactions').select('id, name, amount, is_active').order('created_at')
+    if (recs) setRecurrings(recs)
   }
 
   const handleJoin = async () => {
@@ -117,8 +139,18 @@ export default function SettingsPage() {
 
   const addAccount = async () => {
     if (!newAccountName.trim()) return
-    await supabase.from('accounts').insert({ name: newAccountName.trim(), type: newAccountType, display_order: accounts.length, household_id: householdId })
+    const { error } = await supabase.from('accounts').insert({
+      name: newAccountName.trim(), type: newAccountType, display_order: accounts.length, household_id: householdId,
+      cost_type: newAccountType === 'expense' ? newAccountCostType : null,
+      income_type: newAccountType === 'income' ? newAccountIncomeType : null,
+      is_fixed: newAccountType === 'expense' ? newAccountCostType === '固定費' : false,
+      is_deduction: newAccountType === 'expense' ? newAccountDeduction : false,
+    })
+    if (error) { alert(`追加に失敗しました: ${error.message}`); return }
     setNewAccountName('')
+    setNewAccountCostType('生活費')
+    setNewAccountIncomeType('定期収入')
+    setNewAccountDeduction(false)
     fetchData()
   }
 
@@ -128,19 +160,71 @@ export default function SettingsPage() {
     fetchData()
   }
 
+  const startEditAccountName = (acc: Account) => {
+    setEditingAccountId(acc.id)
+    setEditingAccountName(acc.name)
+  }
+
+  const saveAccountName = async (id: string) => {
+    const name = editingAccountName.trim()
+    setEditingAccountId(null)
+    if (!name) return
+    const target = accounts.find(a => a.id === id)
+    if (target && target.name === name) return
+    setAccounts(prev => prev.map(a => a.id === id ? { ...a, name } : a))
+    const { error } = await supabase.from('accounts').update({ name }).eq('id', id)
+    if (error) { alert(`保存に失敗しました: ${error.message}`); fetchData() }
+  }
+
+  const setAccountCostType = async (acc: Account, next: CostType) => {
+    setAccounts(prev => prev.map(a => a.id === acc.id ? { ...a, cost_type: next, is_fixed: next === '固定費' } : a))
+    const { error } = await supabase.from('accounts').update({ cost_type: next, is_fixed: next === '固定費' }).eq('id', acc.id)
+    if (error) {
+      alert(`保存に失敗しました: ${error.message}`)
+      setAccounts(prev => prev.map(a => a.id === acc.id ? { ...a, cost_type: acc.cost_type, is_fixed: acc.is_fixed } : a))
+    }
+  }
+
+  const setAccountIncomeType = async (acc: Account, next: IncomeType) => {
+    setAccounts(prev => prev.map(a => a.id === acc.id ? { ...a, income_type: next } : a))
+    const { error } = await supabase.from('accounts').update({ income_type: next }).eq('id', acc.id)
+    if (error) {
+      alert(`保存に失敗しました: ${error.message}`)
+      setAccounts(prev => prev.map(a => a.id === acc.id ? { ...a, income_type: acc.income_type } : a))
+    }
+  }
+
+  const toggleAccountDeduction = async (acc: Account) => {
+    const next = !acc.is_deduction
+    setAccounts(prev => prev.map(a => a.id === acc.id ? { ...a, is_deduction: next } : a))
+    const { error } = await supabase.from('accounts').update({ is_deduction: next }).eq('id', acc.id)
+    if (error) {
+      alert(`保存に失敗しました: ${error.message}`)
+      setAccounts(prev => prev.map(a => a.id === acc.id ? { ...a, is_deduction: !next } : a))
+    }
+  }
+
   const addPaymentMethod = async () => {
     if (!newPmName.trim()) return
-    const accountType = newPmKind === 'credit_card' ? 'liability' : 'asset'
-    const { data: acc } = await supabase
+    setPmError('')
+    const accountType = (newPmKind === 'credit_card' || newPmKind === 'other_liability') ? 'liability' : 'asset'
+    const { data: acc, error: accError } = await supabase
       .from('accounts').insert({ name: newPmName.trim(), type: accountType, display_order: 99, household_id: householdId }).select().single()
+    if (accError) { setPmError(`登録に失敗しました: ${accError.message}`); return }
     if (acc) {
-      const { data: pm } = await supabase.from('payment_methods').insert({
+      const { data: pm, error: pmInsertError } = await supabase.from('payment_methods').insert({
         name: newPmName.trim(), kind: newPmKind, account_id: acc.id, household_id: householdId,
         closing_day: newPmKind === 'credit_card' ? Number(newClosingDay) : null,
         payment_day: newPmKind === 'credit_card' ? Number(newPaymentDay) : null,
       }).select().single()
+      if (pmInsertError) {
+        await supabase.from('accounts').delete().eq('id', acc.id)
+        setPmError(`登録に失敗しました: ${pmInsertError.message}`)
+        return
+      }
       if (pm && newPmKind === 'credit_card' && newDebitPmId) {
-        await supabase.from('payment_methods').update({ debit_pm_id: newDebitPmId }).eq('id', pm.id)
+        const { error: debitError } = await supabase.from('payment_methods').update({ debit_pm_id: newDebitPmId }).eq('id', pm.id)
+        if (debitError) setPmError(`引き落とし口座の設定に失敗しました: ${debitError.message}`)
       }
     }
     setNewPmName('')
@@ -148,9 +232,16 @@ export default function SettingsPage() {
     fetchData()
   }
 
-  const deletePaymentMethod = async (id: string) => {
+  const deletePaymentMethod = async (id: string, accountId: string) => {
     if (!confirm('削除しますか？')) return
-    await supabase.from('payment_methods').delete().eq('id', id)
+    const { error } = await supabase.from('payment_methods').delete().eq('id', id)
+    if (error) { setPmError(`削除に失敗しました: ${error.message}`); return }
+    // 使用履歴（仕訳）が無い場合のみ、紐づく勘定科目も一緒に削除する
+    // （履歴があるものを消すと過去の取引が壊れるので、未使用の科目が繰越残高などに残らないようにする範囲に留める）
+    const { count } = await supabase.from('journal_entries').select('id', { count: 'exact', head: true }).eq('account_id', accountId)
+    if (!count) {
+      await supabase.from('accounts').delete().eq('id', accountId)
+    }
     fetchData()
   }
 
@@ -216,6 +307,7 @@ export default function SettingsPage() {
       }
     }
     setOpeningSaving(false)
+    notifyDataChanged()
     setOpeningSaved(true)
     setTimeout(() => setOpeningSaved(false), 2000)
   }
@@ -266,25 +358,71 @@ export default function SettingsPage() {
     { id: 'alert', label: 'アラート' },
   ] as const
 
+  const openTab = (t: typeof tab, scope: string[], pScope: 'asset' | 'credit' = 'asset') => {
+    setTab(t); setTabScope(scope); setPmScope(pScope); setView('tabs')
+  }
+  const menuItems = [
+    { icon: ListPlus, label: '勘定科目追加', onClick: () => { setNewPmKind('cash'); openTab('accounts', ['accounts', 'payments'], 'asset') } },
+    { icon: History, label: '繰越残高管理', onClick: () => openTab('opening', ['opening']) },
+    { icon: CreditCard, label: 'クレジットカード設定', onClick: () => { setNewPmKind('credit_card'); openTab('payments', ['payments'], 'credit') } },
+    { icon: RefreshCw, label: '定期支払設定', onClick: () => router.push('/dashboard/recurring') },
+    { icon: Bell, label: 'アラート管理', onClick: () => openTab('alert', ['alert']) },
+    { icon: Wallet, label: '予算管理', onClick: () => router.push('/dashboard/budget') },
+    { icon: TrendingUp, label: '投資管理', onClick: () => router.push('/dashboard/investments') },
+    { icon: Palette, label: 'テーマカラー', onClick: () => openTab('theme', ['theme']) },
+  ]
+  const visibleTabs = tabs
+    .filter(t => tabScope.includes(t.id))
+    .map(t => t.id === 'payments' ? { ...t, label: pmScope === 'credit' ? 'クレジットカード' : '資産科目' } : t)
+
+  if (view === 'menu') {
+    return (
+      <Page>
+        <Header title="設定" backPath="/dashboard" />
+        <main className="max-w-lg md:max-w-2xl mx-auto p-4">
+          <div className="rounded-2xl border overflow-hidden" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg2)' }}>
+            {menuItems.map((item, i) => {
+              const Icon = item.icon
+              return (
+                <button
+                  key={item.label}
+                  onClick={item.onClick}
+                  className="w-full px-4 py-3.5 flex items-center gap-3 active:opacity-70 transition-opacity"
+                  style={{ borderTop: i > 0 ? '1px solid var(--border)' : 'none' }}
+                >
+                  <Icon size={18} className="shrink-0" style={{ color: 'var(--text2)' }} strokeWidth={2} />
+                  <span className="flex-1 text-left text-sm font-medium" style={{ color: 'var(--text)' }}>{item.label}</span>
+                  <span className="text-sm" style={{ color: 'var(--text3)' }}>›</span>
+                </button>
+              )
+            })}
+          </div>
+        </main>
+      </Page>
+    )
+  }
+
   return (
     <Page>
-      <Header title="設定" backPath="/dashboard" />
+      <Header title={visibleTabs.length === 1 ? visibleTabs[0].label : '設定'} onBack={() => setView('menu')} />
 
-      {/* タブ */}
-      <div className="flex border-b" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
-        {tabs.map(t => (
-          <button
-            key={t.id}
-            onClick={() => setTab(t.id)}
-            className="flex-1 py-3 text-xs font-medium transition-colors"
-            style={{ color: tab === t.id ? 'var(--accent)' : 'var(--text3)', borderBottom: tab === t.id ? '2px solid var(--accent)' : '2px solid transparent' }}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      {/* タブ（絞り込んだ結果1つしかない場合は切り替えの必要がないので出さない） */}
+      {visibleTabs.length > 1 && (
+        <div className="flex border-b" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
+          {visibleTabs.map(t => (
+            <button
+              key={t.id}
+              onClick={() => setTab(t.id)}
+              className="flex-1 py-3 text-xs font-medium transition-colors"
+              style={{ color: tab === t.id ? 'var(--accent)' : 'var(--text3)', borderBottom: tab === t.id ? '2px solid var(--accent)' : '2px solid transparent' }}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      )}
 
-      <main className="max-w-lg mx-auto p-4 flex flex-col gap-4">
+      <main className="max-w-lg md:max-w-2xl mx-auto p-4 flex flex-col gap-4">
 
         {/* 費用科目 */}
         {tab === 'accounts' && (
@@ -309,6 +447,35 @@ export default function SettingsPage() {
                 />
                 <Btn onClick={addAccount}>追加</Btn>
               </div>
+              {newAccountType === 'expense' && (
+                <>
+                  <div className="flex gap-2 mt-2">
+                    {(['固定費', '生活費', '特別費'] as const).map(ct => (
+                      <button key={ct} type="button" onClick={() => setNewAccountCostType(ct)}
+                        className="flex-1 rounded-lg border py-1.5 text-xs font-medium"
+                        style={{ backgroundColor: newAccountCostType === ct ? 'var(--accent)' : 'var(--bg3)', color: newAccountCostType === ct ? '#fff' : 'var(--text2)', borderColor: 'var(--border)' }}>
+                        {ct}
+                      </button>
+                    ))}
+                  </div>
+                  <button type="button" onClick={() => setNewAccountDeduction(!newAccountDeduction)}
+                    className="w-full rounded-lg border py-1.5 text-xs font-medium mt-2"
+                    style={{ backgroundColor: newAccountDeduction ? 'var(--accent)' : 'var(--bg3)', color: newAccountDeduction ? '#fff' : 'var(--text2)', borderColor: 'var(--border)' }}>
+                    {newAccountDeduction ? '✓ 収入の控除科目にする' : '収入の控除科目にする'}
+                  </button>
+                </>
+              )}
+              {newAccountType === 'income' && (
+                <div className="flex gap-2 mt-2">
+                  {(['定期収入', '臨時収入'] as const).map(it => (
+                    <button key={it} type="button" onClick={() => setNewAccountIncomeType(it)}
+                      className="flex-1 rounded-lg border py-1.5 text-xs font-medium"
+                      style={{ backgroundColor: newAccountIncomeType === it ? 'var(--accent)' : 'var(--bg3)', color: newAccountIncomeType === it ? '#fff' : 'var(--text2)', borderColor: 'var(--border)' }}>
+                      {it}
+                    </button>
+                  ))}
+                </div>
+              )}
             </Card>
 
             {/* 支出科目 */}
@@ -319,19 +486,58 @@ export default function SettingsPage() {
               ) : (
                 <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={e => handleAccountDragEnd(e, 'expense')}>
                   <SortableContext items={expenseAccounts.map(a => a.id)} strategy={verticalListSortingStrategy}>
-                    <div className="flex flex-col gap-1.5">
+                    <div className="flex flex-col gap-1.5 md:grid md:grid-cols-2 md:items-start">
                       {expenseAccounts.map(acc => (
                         <SortableItem key={acc.id} id={acc.id}>
                           {handle => (
-                            <div className="rounded-xl border px-3 py-3 flex items-center gap-2"
+                            <div className="rounded-xl border px-3 py-2.5 flex flex-col gap-1.5"
                               style={{ backgroundColor: 'var(--bg2)', borderColor: pinnedIds.includes(acc.id) ? 'var(--accent)' : 'var(--border)' }}>
+                            <div className="flex items-center gap-2">
                               {handle}
                               <span className="w-2 h-2 rounded-full bg-red-500 inline-block shrink-0" />
-                              <span className="text-sm flex-1" style={{ color: 'var(--text)' }}>{acc.name}</span>
-                              <button onClick={() => togglePin(acc.id)} className="text-sm px-1" title="ピン留め">
-                                {pinnedIds.includes(acc.id) ? '📌' : '📍'}
+                              {editingAccountId === acc.id ? (
+                                <input
+                                  autoFocus
+                                  value={editingAccountName}
+                                  onChange={e => setEditingAccountName(e.target.value)}
+                                  onBlur={() => saveAccountName(acc.id)}
+                                  onKeyDown={e => {
+                                    if (e.key === 'Enter') saveAccountName(acc.id)
+                                    if (e.key === 'Escape') setEditingAccountId(null)
+                                  }}
+                                  className="text-sm flex-1 rounded-md border px-1.5 py-0.5 outline-none"
+                                  style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--accent)', color: 'var(--text)' }}
+                                />
+                              ) : (
+                                <span onClick={() => startEditAccountName(acc)}
+                                  className="text-sm flex-1 cursor-pointer" style={{ color: 'var(--text)' }}>{acc.name}</span>
+                              )}
+                              <button onClick={() => togglePin(acc.id)} className="px-1" title="ピン留め" style={{ color: pinnedIds.includes(acc.id) ? 'var(--accent)' : 'var(--text3)' }}>
+                                {pinnedIds.includes(acc.id) ? <Pin size={15} fill="currentColor" /> : <PinOff size={15} />}
                               </button>
                               <button onClick={() => deleteAccount(acc.id)} className="text-xs opacity-40 hover:opacity-100" style={{ color: 'var(--text3)' }}>削除</button>
+                            </div>
+                            <div className="flex items-center gap-1.5 pl-6">
+                              <button onClick={() => {
+                                const order: CostType[] = ['固定費', '生活費', '特別費']
+                                const cur = acc.cost_type ?? '生活費'
+                                const next = order[(order.indexOf(cur) + 1) % order.length]
+                                setAccountCostType(acc, next)
+                              }}
+                                title="タップで固定費/生活費/特別費を切り替え"
+                                className="text-xs rounded-full px-2 py-1 font-medium shrink-0"
+                                style={{
+                                  backgroundColor: acc.cost_type === '固定費' ? 'var(--accent)' : acc.cost_type === '特別費' ? '#f59e0b' : 'var(--bg3)',
+                                  color: acc.cost_type === '固定費' || acc.cost_type === '特別費' ? '#fff' : 'var(--text3)',
+                                }}>
+                                {acc.cost_type ?? '生活費'}
+                              </button>
+                              <button onClick={() => toggleAccountDeduction(acc)}
+                                className="text-xs rounded-full px-2 py-1 font-medium shrink-0"
+                                style={{ backgroundColor: acc.is_deduction ? 'var(--accent)' : 'var(--bg3)', color: acc.is_deduction ? '#fff' : 'var(--text3)' }}>
+                                {acc.is_deduction ? '✓ 控除科目' : '控除科目'}
+                              </button>
+                            </div>
                             </div>
                           )}
                         </SortableItem>
@@ -350,19 +556,50 @@ export default function SettingsPage() {
               ) : (
                 <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={e => handleAccountDragEnd(e, 'income')}>
                   <SortableContext items={incomeAccounts.map(a => a.id)} strategy={verticalListSortingStrategy}>
-                    <div className="flex flex-col gap-1.5">
+                    <div className="flex flex-col gap-1.5 md:grid md:grid-cols-2 md:items-start">
                       {incomeAccounts.map(acc => (
                         <SortableItem key={acc.id} id={acc.id}>
                           {handle => (
-                            <div className="rounded-xl border px-3 py-3 flex items-center gap-2"
+                            <div className="rounded-xl border px-3 py-2.5 flex flex-col gap-1.5"
                               style={{ backgroundColor: 'var(--bg2)', borderColor: pinnedIds.includes(acc.id) ? 'var(--accent)' : 'var(--border)' }}>
+                            <div className="flex items-center gap-2">
                               {handle}
                               <span className="w-2 h-2 rounded-full bg-green-500 inline-block shrink-0" />
-                              <span className="text-sm flex-1" style={{ color: 'var(--text)' }}>{acc.name}</span>
-                              <button onClick={() => togglePin(acc.id)} className="text-sm px-1" title="ピン留め">
-                                {pinnedIds.includes(acc.id) ? '📌' : '📍'}
+                              {editingAccountId === acc.id ? (
+                                <input
+                                  autoFocus
+                                  value={editingAccountName}
+                                  onChange={e => setEditingAccountName(e.target.value)}
+                                  onBlur={() => saveAccountName(acc.id)}
+                                  onKeyDown={e => {
+                                    if (e.key === 'Enter') saveAccountName(acc.id)
+                                    if (e.key === 'Escape') setEditingAccountId(null)
+                                  }}
+                                  className="text-sm flex-1 rounded-md border px-1.5 py-0.5 outline-none"
+                                  style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--accent)', color: 'var(--text)' }}
+                                />
+                              ) : (
+                                <span onClick={() => startEditAccountName(acc)}
+                                  className="text-sm flex-1 cursor-pointer" style={{ color: 'var(--text)' }}>{acc.name}</span>
+                              )}
+                              <button onClick={() => togglePin(acc.id)} className="px-1" title="ピン留め" style={{ color: pinnedIds.includes(acc.id) ? 'var(--accent)' : 'var(--text3)' }}>
+                                {pinnedIds.includes(acc.id) ? <Pin size={15} fill="currentColor" /> : <PinOff size={15} />}
                               </button>
                               <button onClick={() => deleteAccount(acc.id)} className="text-xs opacity-40 hover:opacity-100" style={{ color: 'var(--text3)' }}>削除</button>
+                            </div>
+                            <div className="flex items-center gap-1.5 pl-6">
+                              <button onClick={() => {
+                                const order: IncomeType[] = ['定期収入', '臨時収入']
+                                const cur = acc.income_type ?? '定期収入'
+                                const next = order[(order.indexOf(cur) + 1) % order.length]
+                                setAccountIncomeType(acc, next)
+                              }}
+                                title="タップで定期収入/臨時収入を切り替え"
+                                className="text-xs rounded-full px-2 py-1 font-medium shrink-0"
+                                style={{ backgroundColor: acc.income_type === '臨時収入' ? '#f59e0b' : 'var(--bg3)', color: acc.income_type === '臨時収入' ? '#fff' : 'var(--text3)' }}>
+                                {acc.income_type ?? '定期収入'}
+                              </button>
+                            </div>
                             </div>
                           )}
                         </SortableItem>
@@ -379,13 +616,24 @@ export default function SettingsPage() {
         {tab === 'payments' && (
           <>
             <Card>
-              <p className="text-xs font-medium mb-3" style={{ color: 'var(--text2)' }}>新しい資産科目を追加</p>
+              <p className="text-xs font-medium mb-3" style={{ color: 'var(--text2)' }}>
+                {pmScope === 'credit' ? '新しいクレジットカードを追加' : '新しい資産科目を追加'}
+              </p>
               <div className="flex flex-col gap-2">
                 <Select value={newPmKind} onChange={setNewPmKind}>
-                  <option value="cash">現金</option>
-                  <option value="emoney">電子マネー</option>
-                  <option value="bank">銀行口座</option>
-                  <option value="credit_card">クレジットカード</option>
+                  {pmScope === 'asset' ? (
+                    <>
+                      <option value="cash">現金</option>
+                      <option value="emoney">電子マネー</option>
+                      <option value="bank">銀行口座</option>
+                      <option value="other">その他</option>
+                    </>
+                  ) : (
+                    <>
+                      <option value="credit_card">クレジットカード</option>
+                      <option value="other_liability">その他</option>
+                    </>
+                  )}
                 </Select>
                 <div className="flex gap-2">
                   <input
@@ -399,6 +647,7 @@ export default function SettingsPage() {
                   />
                   <Btn onClick={addPaymentMethod}>追加</Btn>
                 </div>
+                {pmError && <p className="text-xs" style={{ color: '#f87171' }}>{pmError}</p>}
                 {newPmKind === 'credit_card' && (
                   <div className="flex flex-col gap-2 mt-1">
                     <div className="flex gap-2">
@@ -427,7 +676,7 @@ export default function SettingsPage() {
                         className="w-full rounded-xl border px-3 py-2 text-sm outline-none"
                         style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: 'var(--text)' }}>
                         <option value="">未設定</option>
-                        {paymentMethods.filter(p => ['bank', 'cash', 'emoney'].includes(p.kind)).map(p => (
+                        {paymentMethods.filter(p => ['bank', 'cash', 'emoney', 'other'].includes(p.kind)).map(p => (
                           <option key={p.id} value={p.id}>{p.name}</option>
                         ))}
                       </select>
@@ -437,17 +686,17 @@ export default function SettingsPage() {
               </div>
             </Card>
 
-            {(['cash', 'bank', 'emoney', 'credit_card'] as const).map(kind => {
+            {(pmScope === 'asset' ? ['cash', 'bank', 'emoney', 'other'] as const : ['credit_card', 'other_liability'] as const).map(kind => {
               const items = paymentMethods.filter(pm => pm.kind === kind)
               if (items.length === 0) return null
               return (
                 <div key={kind}>
-                  <p className="text-xs font-semibold mb-2 px-1" style={{ color: 'var(--text2)' }}>
-                    {KIND_ICONS[kind]} {KIND_LABELS[kind]}
+                  <p className="text-xs font-semibold mb-2 px-1 flex items-center gap-1.5" style={{ color: 'var(--text2)' }}>
+                    {(() => { const KindIcon = KIND_ICONS[kind]; return <KindIcon size={14} /> })()} {KIND_LABELS[kind]}
                   </p>
                   <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={e => handlePmDragEnd(e, kind)}>
                     <SortableContext items={items.map(p => p.id)} strategy={verticalListSortingStrategy}>
-                      <div className="flex flex-col gap-1.5">
+                      <div className="flex flex-col gap-1.5 md:grid md:grid-cols-2 md:items-start">
                         {items.map(pm => {
                           const linkedPm = pm.kind === 'credit_card' && pm.debit_pm_id
                             ? paymentMethods.find(p => p.id === pm.debit_pm_id) : null
@@ -460,28 +709,29 @@ export default function SettingsPage() {
                                   <div className="flex-1 min-w-0">
                                     <p className="text-sm" style={{ color: 'var(--text)' }}>{pm.name}</p>
                                     {pm.kind === 'credit_card' && pm.closing_day && (
-                                      <p className="text-xs" style={{ color: 'var(--text3)' }}>
-                                        締め{pm.closing_day}日 / 引き落とし{pm.payment_day}日
-                                        {linkedPm ? ` / 🏦 ${linkedPm.name}` : ''}
+                                      <p className="text-xs flex items-center gap-1" style={{ color: 'var(--text3)' }}>
+                                        <span>締め{pm.closing_day}日 / 引き落とし{pm.payment_day}日</span>
+                                        {linkedPm && <span className="flex items-center gap-0.5">/ <Landmark size={10} />{linkedPm.name}</span>}
                                       </p>
                                     )}
                                     {pm.kind === 'credit_card' && (
                                       <select
                                         value={pm.debit_pm_id ?? ''}
                                         onChange={async e => {
-                                          await supabase.from('payment_methods').update({ debit_pm_id: e.target.value || null }).eq('id', pm.id)
+                                          const { error } = await supabase.from('payment_methods').update({ debit_pm_id: e.target.value || null }).eq('id', pm.id)
+                                          if (error) setPmError(`引き落とし口座の設定に失敗しました: ${error.message}`)
                                           fetchData()
                                         }}
                                         className="mt-1 w-full rounded-lg border px-2 py-1 text-xs outline-none"
                                         style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: 'var(--text3)' }}>
                                         <option value="">引き落とし口座：未設定</option>
-                                        {paymentMethods.filter(p => ['bank', 'cash', 'emoney'].includes(p.kind)).map(p => (
+                                        {paymentMethods.filter(p => ['bank', 'cash', 'emoney', 'other'].includes(p.kind)).map(p => (
                                           <option key={p.id} value={p.id}>{p.name}</option>
                                         ))}
                                       </select>
                                     )}
                                   </div>
-                                  <button onClick={() => deletePaymentMethod(pm.id)} className="text-xs opacity-40 hover:opacity-100 shrink-0" style={{ color: 'var(--text3)' }}>削除</button>
+                                  <button onClick={() => deletePaymentMethod(pm.id, pm.account_id)} className="text-xs opacity-40 hover:opacity-100 shrink-0" style={{ color: 'var(--text3)' }}>削除</button>
                                 </div>
                               )}
                             </SortableItem>
@@ -493,6 +743,31 @@ export default function SettingsPage() {
                 </div>
               )
             })}
+
+            {/* 定期支払い */}
+            <Card>
+              <div className="flex items-center justify-between mb-3">
+                <p className="text-xs font-medium" style={{ color: 'var(--text2)' }}>定期支払い</p>
+                <button onClick={() => router.push('/dashboard/recurring?add=1')}
+                  className="text-xs font-bold" style={{ color: 'var(--accent)' }}>＋ 追加</button>
+              </div>
+              {recurrings.length === 0 ? (
+                <p className="text-xs" style={{ color: 'var(--text3)' }}>登録されている定期支払いはありません</p>
+              ) : (
+                <div className="flex flex-col">
+                  {recurrings.map((r, i) => (
+                    <button key={r.id} onClick={() => router.push('/dashboard/recurring')}
+                      className="w-full flex items-center justify-between py-2.5 text-left"
+                      style={{ borderTop: i > 0 ? '1px solid var(--border)' : 'none' }}>
+                      <span className="text-sm truncate" style={{ color: r.is_active ? 'var(--text)' : 'var(--text3)' }}>{r.name}</span>
+                      <span className="text-xs shrink-0 ml-2" style={{ color: 'var(--text3)' }}>
+                        {r.amount > 0 ? `¥${r.amount.toLocaleString()}` : '都度入力'}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </Card>
           </>
         )}
 
@@ -500,14 +775,14 @@ export default function SettingsPage() {
         {tab === 'opening' && (
           <div className="flex flex-col gap-4">
             <div className="rounded-2xl border p-4" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
-              <p className="text-xs" style={{ color: 'var(--text3)' }}>アプリ使い始め時点の各口座の残高を入力してください。貸借対照表の残高に反映されます。</p>
+              <p className="text-xs" style={{ color: 'var(--text3)' }}>アプリ使い始め時点の各口座の残高を入力してください。資産画面の残高に反映されます。</p>
             </div>
 
             {/* 資産口座 */}
             {assetAccounts.length > 0 && (
               <div>
                 <p className="text-xs font-semibold mb-2 px-1" style={{ color: 'var(--accent)' }}>資産口座</p>
-                <div className="flex flex-col gap-2">
+                <div className="flex flex-col gap-2 md:grid md:grid-cols-2 md:items-start">
                   {assetAccounts.map(acc => (
                     <div key={acc.id} className="rounded-xl border px-4 py-3 flex items-center gap-3"
                       style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
@@ -530,7 +805,7 @@ export default function SettingsPage() {
             {liabilityAccounts.length > 0 && (
               <div>
                 <p className="text-xs font-semibold mb-2 px-1" style={{ color: '#f87171' }}>クレジットカード・ローン（残高 = 未払い額）</p>
-                <div className="flex flex-col gap-2">
+                <div className="flex flex-col gap-2 md:grid md:grid-cols-2 md:items-start">
                   {liabilityAccounts.map(acc => (
                     <div key={acc.id} className="rounded-xl border px-4 py-3 flex items-center gap-3"
                       style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
@@ -594,7 +869,7 @@ export default function SettingsPage() {
           <div className="flex flex-col gap-4">
             {/* 定期支払いアラート */}
             <div className="rounded-2xl border p-4 flex flex-col gap-4" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
-              <p className="text-sm font-bold" style={{ color: 'var(--text)' }}>🏦 銀行引き落とし（定期支払い）</p>
+              <p className="text-sm font-bold flex items-center gap-1.5" style={{ color: 'var(--text)' }}><Landmark size={16} />銀行引き落とし（定期支払い）</p>
               <div>
                 <label className="block text-xs mb-2" style={{ color: 'var(--text3)' }}>何日前から表示する？</label>
                 <div className="flex gap-2 flex-wrap">
@@ -629,7 +904,7 @@ export default function SettingsPage() {
 
             {/* クレカアラート */}
             <div className="rounded-2xl border p-4 flex flex-col gap-4" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
-              <p className="text-sm font-bold" style={{ color: 'var(--text)' }}>💳 クレジットカード引き落とし</p>
+              <p className="text-sm font-bold flex items-center gap-1.5" style={{ color: 'var(--text)' }}><CreditCard size={16} />クレジットカード引き落とし</p>
               <div>
                 <label className="block text-xs mb-2" style={{ color: 'var(--text3)' }}>何日前から表示する？</label>
                 <div className="flex gap-2 flex-wrap">
