@@ -59,7 +59,7 @@ function TransactionDetailContent() {
   }
 
   const getAmountFromEntries = (entries: Entry[]) => {
-    const expEntries = entries.filter(e => e.accounts?.type === 'expense' && e.debit_amount > 0)
+    const expEntries = entries.filter(e => e.accounts?.type === 'expense' && e.debit_amount !== 0)
     if (expEntries.length > 0) return { amount: expEntries.reduce((s, e) => s + e.debit_amount, 0), type: 'expense' as const }
     const incEntries = entries.filter(e => e.accounts?.type === 'income' && e.credit_amount > 0)
     if (incEntries.length > 0) return { amount: incEntries.reduce((s, e) => s + e.credit_amount, 0), type: 'income' as const }
@@ -116,7 +116,7 @@ function TransactionDetailContent() {
     <Page>
       <Header title="取引詳細" backPath={backPath} right={
         (() => {
-          const isReceipt = txn.journal_entries.some(e => e.accounts?.type === 'expense' && e.debit_amount > 0)
+          const isReceipt = txn.journal_entries.some(e => e.accounts?.type === 'expense' && e.debit_amount !== 0)
           return isReceipt ? (
             <button onClick={() => router.push(`/dashboard/new/receipt?edit=${txn.id}`)}
               className="text-xs border rounded-lg px-3 py-1.5"
@@ -222,8 +222,8 @@ function TransactionDetailContent() {
                 </div>
                 {(() => {
                   // 借方：科目ごとにグループ化
-                  const debitEntries = txn.journal_entries.filter(e => e.debit_amount > 0)
-                  const creditEntries = txn.journal_entries.filter(e => e.credit_amount > 0)
+                  const debitEntries = txn.journal_entries.filter(e => e.debit_amount !== 0)
+                  const creditEntries = txn.journal_entries.filter(e => e.credit_amount !== 0)
 
                   // 科目名でグループ化
                   const debitGroups: { name: string; total: number; items: Entry[] }[] = []

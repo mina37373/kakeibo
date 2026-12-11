@@ -57,7 +57,7 @@ export default function TransactionsPage() {
   }
 
   const getAmount = (txn: Transaction) => {
-    const exps = txn.journal_entries.filter(e => e.accounts?.type === 'expense' && e.debit_amount > 0)
+    const exps = txn.journal_entries.filter(e => e.accounts?.type === 'expense' && e.debit_amount !== 0)
     if (exps.length > 0) return { amount: exps.reduce((s, e) => s + e.debit_amount, 0), type: 'expense' as const, label: exps[0].accounts?.name }
     const incs = txn.journal_entries.filter(e => e.accounts?.type === 'income' && e.credit_amount > 0)
     if (incs.length > 0) return { amount: incs.reduce((s, e) => s + e.credit_amount, 0), type: 'income' as const, label: incs[0].accounts?.name }

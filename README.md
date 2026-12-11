@@ -61,6 +61,12 @@ Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/bui
   指定でき、`journal_entries.tax_rate` に保存される。`amount` は税込金額
   として扱い、`tax_included` は既定で `true`（任意で明示も可）。
   税率未指定の明細は従来通り税率なし（null）で登録される。
+  値引き明細は `amount` をマイナスで指定できる（例: ポイント値引き
+  `{ "account": "食費", "amount": -67, "memo": "dポイント値引き" }`）。
+  借方に負の `debit_amount`、貸方（支払方法科目）にも同額の負の
+  `credit_amount` として保存され、アプリの明細・集計ではマイナス表示・
+  差し引きになる。`lines` の合計は正でなければならない（0以下は 400）。
+  PUT の合計一致判定もマイナス込みの合計で行う。
   科目名・支払方法名が既存にない場合は自動作成せず 400 エラー
   （科目を増やすのは設定画面から）。
 - `PATCH /api/shiro/entries` — 既存取引の借方明細に税率だけを後付けする。

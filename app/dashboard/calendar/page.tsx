@@ -94,7 +94,7 @@ export default function CalendarPage() {
       if (!map[date]) map[date] = { date, memo: (e.transactions as any)?.memo ?? '', income: 0, expense: 0 }
       const type = (e.accounts as any)?.type
       if (type === 'income' && e.credit_amount > 0) map[date].income += e.credit_amount
-      if (type === 'expense' && e.debit_amount > 0) map[date].expense += e.debit_amount
+      if (type === 'expense' && e.debit_amount !== 0) map[date].expense += e.debit_amount
     }
     setDayEntries(map)
   }

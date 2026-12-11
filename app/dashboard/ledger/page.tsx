@@ -167,8 +167,8 @@ export default function LedgerPage() {
                     <p className="text-xs font-medium" style={{ color: 'var(--text)' }}>{e.description || '（内容なし）'}</p>
                     <p className="text-xs" style={{ color: 'var(--text3)' }}>{e.date}</p>
                   </div>
-                  <span className="text-xs" style={{ color: e.debit_amount > 0 ? 'var(--text)' : 'var(--text3)' }}>
-                    {e.debit_amount > 0 ? `¥${e.debit_amount.toLocaleString()}` : '—'}
+                  <span className="text-xs" style={{ color: e.debit_amount !== 0 ? 'var(--text)' : 'var(--text3)' }}>
+                    {e.debit_amount !== 0 ? `¥${e.debit_amount.toLocaleString()}` : '—'}
                   </span>
                   <span className="text-xs" style={{ color: e.credit_amount > 0 ? 'var(--accent)' : 'var(--text3)' }}>
                     {e.credit_amount > 0 ? `¥${e.credit_amount.toLocaleString()}` : '—'}
