@@ -168,9 +168,6 @@ export default function TransactionsPage() {
           </div>
         )}
       </main>
-      <div className="fixed bottom-6 right-5">
-        <button onClick={() => router.push('/dashboard/new')} className="text-white rounded-full w-14 h-14 text-2xl shadow-lg flex items-center justify-center" style={{ backgroundColor: 'var(--accent)' }}>＋</button>
-      </div>
     </Page>
   )
 }

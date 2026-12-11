@@ -53,6 +53,7 @@ export default function SettingsPage() {
   const [newDebitPmId, setNewDebitPmId] = useState('')
   const [tab, setTab] = useState<'accounts' | 'payments' | 'theme' | 'opening' | 'alert'>('accounts')
   const [pinnedIds, setPinnedIds] = useState<string[]>([])
+  const [email, setEmail] = useState('')
 
   useEffect(() => {
     setPinnedIds(JSON.parse(localStorage.getItem('pinned_accounts') ?? '[]'))
@@ -82,7 +83,7 @@ export default function SettingsPage() {
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (!session) router.push('/login')
-      else fetchData()
+      else { setEmail(session.user.email ?? ''); fetchData() }
     })
   }, [router])
 
@@ -285,6 +286,18 @@ export default function SettingsPage() {
       </div>
 
       <main className="max-w-lg mx-auto p-4 flex flex-col gap-4">
+        <Card>
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs" style={{ color: 'var(--text3)' }}>アカウント</p>
+              <p className="text-sm truncate" style={{ color: 'var(--text)' }}>{email}</p>
+            </div>
+            <button onClick={async () => { await supabase.auth.signOut(); router.push('/login') }}
+              className="text-xs border rounded-lg px-3 py-1.5 shrink-0" style={{ color: 'var(--text3)', borderColor: 'var(--border)' }}>
+              ログアウト
+            </button>
+          </div>
+        </Card>
 
         {/* 費用科目 */}
         {tab === 'accounts' && (
