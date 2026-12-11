@@ -51,8 +51,16 @@ Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/bui
   科目名・type 別に debit / credit 合計（net = debit − credit）を返す。
 - `POST /api/shiro/entries` — 支出を1件登録。仕訳はレシート入力と同じ形
   （借方: 明細の科目 / 貸方: 支払方法に紐づく科目）。
+  明細 `lines[]` には任意で `tax_rate`（0 / 8 / 10、パーセント表記）を
+  指定でき、`journal_entries.tax_rate` に保存される。`amount` は税込金額
+  として扱い、`tax_included` は既定で `true`（任意で明示も可）。
+  税率未指定の明細は従来通り税率なし（null）で登録される。
   科目名・支払方法名が既存にない場合は自動作成せず 400 エラー
   （科目を増やすのは設定画面から）。
+- `PATCH /api/shiro/entries` — 既存取引の借方明細に税率だけを後付けする。
+  `{ "transaction_id": "...", "tax_rate": 8 }` を受け、該当取引の
+  借方明細（debit_amount > 0）の `tax_rate` のみ更新する。
+  金額・科目・日付等は変更できない。
 
 認証はヘッダー `x-shiro-secret` と環境変数 `SHIRO_API_SECRET` の照合。
 必須の環境変数は `SHIRO_API_SECRET` と `SUPABASE_SERVICE_ROLE_KEY` のみ
