@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { authorizeShiro, dbError, isErrorResponse } from '@/lib/shiro-api'
+import { authorizeShiro, dbError, fetchMaster, isErrorResponse } from '@/lib/shiro-api'
 
 /**
  * シロ（Muse）がチャット経由で家計簿に支出を入力するためのエンドポイント。
@@ -77,14 +77,12 @@ export async function POST(req: NextRequest) {
   // 科目・支払方法は世帯の既存マスタから名前で引く。無ければ作らずエラー。
   const [{ data: accounts, error: accError }, { data: pms, error: pmError }] =
     await Promise.all([
-      supabase
-        .from('accounts')
-        .select('id, name, type')
-        .eq('household_id', householdId),
-      supabase
-        .from('payment_methods')
-        .select('id, name, kind, account_id')
-        .eq('household_id', householdId),
+      fetchMaster<{ id: string; name: string; type: string }>(
+        supabase, 'accounts', 'id, name, type', householdId,
+      ),
+      fetchMaster<{ id: string; name: string; kind: string; account_id: string }>(
+        supabase, 'payment_methods', 'id, name, kind, account_id', householdId,
+      ),
     ])
   if (accError) return dbError('勘定科目の取得に失敗しました', accError)
   if (pmError) return dbError('支払方法の取得に失敗しました', pmError)
@@ -109,11 +107,21 @@ export async function POST(req: NextRequest) {
     })
   }
 
-  const { data: txn, error: txnError } = await supabase
+  let { data: txn, error: txnError } = await supabase
     .from('transactions')
     .insert({ date, description, memo, created_by: userId, household_id: householdId })
     .select('id')
     .single()
+  if (txnError) {
+    // household_id 列が無い環境向けに、列なしで再試行する
+    const retry = await supabase
+      .from('transactions')
+      .insert({ date, description, memo, created_by: userId })
+      .select('id')
+      .single()
+    txn = retry.data
+    txnError = retry.error
+  }
   if (txnError || !txn) {
     return txnError
       ? dbError('取引の登録に失敗しました', txnError)
