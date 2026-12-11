@@ -1,11 +1,56 @@
 'use client'
 
-import { useRouter } from 'next/navigation'
+import { useRouter, usePathname } from 'next/navigation'
+
+const NAV_ITEMS = [
+  { icon: '⌂', label: 'ホーム', path: '/dashboard' },
+  { icon: '≡', label: '取引一覧', path: '/dashboard/transactions' },
+  { icon: '＋', label: '入力', path: '/dashboard/new', center: true },
+  { icon: '◎', label: '集計', path: '/dashboard/analytics' },
+  { icon: '⚙', label: '設定', path: '/dashboard/settings' },
+]
+
+export function BottomNav() {
+  const router = useRouter()
+  const pathname = usePathname()
+  if (!pathname?.startsWith('/dashboard')) return null
+  return (
+    <nav className="fixed bottom-0 left-0 right-0 z-20 border-t no-print"
+      style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)', paddingBottom: 'env(safe-area-inset-bottom)' }}>
+      <div className="max-w-lg mx-auto flex items-stretch">
+        {NAV_ITEMS.map(item => {
+          const active = item.path === '/dashboard' ? pathname === '/dashboard' : pathname.startsWith(item.path)
+          if (item.center) {
+            return (
+              <button key={item.path} onClick={() => router.push(item.path)} aria-label={item.label}
+                className="flex-1 flex flex-col items-center justify-center py-1.5">
+                <span className="text-white rounded-full w-11 h-11 text-xl shadow flex items-center justify-center -mt-4"
+                  style={{ backgroundColor: 'var(--accent)' }}>＋</span>
+                <span className="text-[10px] mt-0.5" style={{ color: 'var(--text2)' }}>{item.label}</span>
+              </button>
+            )
+          }
+          return (
+            <button key={item.path} onClick={() => router.push(item.path)}
+              className="flex-1 flex flex-col items-center justify-center py-2 gap-0.5"
+              style={{ color: active ? 'var(--accent)' : 'var(--text3)' }}>
+              <span className="text-lg leading-none">{item.icon}</span>
+              <span className="text-[10px] font-medium">{item.label}</span>
+            </button>
+          )
+        })}
+      </div>
+    </nav>
+  )
+}
 
 export function Page({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname()
+  const inDashboard = pathname?.startsWith('/dashboard')
   return (
     <div className="min-h-screen" style={{ backgroundColor: 'var(--bg)', color: 'var(--text)' }}>
-      {children}
+      <div className={inDashboard ? 'pb-24' : ''}>{children}</div>
+      <BottomNav />
     </div>
   )
 }

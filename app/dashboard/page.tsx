@@ -10,7 +10,6 @@ type CreditAlert = { id: string; name: string; paymentDay: number; daysUntil: nu
 
 export default function DashboardPage() {
   const router = useRouter()
-  const [email, setEmail] = useState('')
   const [monthTotal, setMonthTotal] = useState(0)
   const [monthIncome, setMonthIncome] = useState(0)
   const [recurringAlerts, setRecurringAlerts] = useState<RecurringAlert[]>([])
@@ -19,7 +18,7 @@ export default function DashboardPage() {
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (!session) router.push('/login')
-      else { setEmail(session.user.email ?? ''); fetchMonthTotal(); fetchRecurringAlerts(); fetchCreditAlerts() }
+      else { fetchMonthTotal(); fetchRecurringAlerts(); fetchCreditAlerts() }
     })
   }, [router])
 
@@ -85,10 +84,6 @@ export default function DashboardPage() {
     }
   }
 
-  const handleLogout = async () => {
-    await supabase.auth.signOut()
-    router.push('/login')
-  }
 
   const balance = monthIncome - monthTotal
   const now = new Date()
@@ -96,7 +91,7 @@ export default function DashboardPage() {
 
   const menuGroups = [
     {
-      label: '入力・確認',
+      label: '入力・確認', size: 'large',
       items: [
         { icon: '＋', label: '収支を入力', path: '/dashboard/new', accent: true },
         { icon: '≡', label: '取引一覧', path: '/dashboard/transactions' },
@@ -106,20 +101,20 @@ export default function DashboardPage() {
       ],
     },
     {
-      label: '分析・レポート',
+      label: '分析・レポート', size: 'medium',
       items: [
         { icon: '◎', label: '集計グラフ', path: '/dashboard/analytics' },
         { icon: '◈', label: '予算管理', path: '/dashboard/budget' },
         { icon: '📉', label: '固定変動費', path: '/dashboard/utilities' },
         { icon: '📈', label: '投資管理', path: '/dashboard/investments' },
-        { icon: '📊', label: '損益計算書', path: '/dashboard/pl' },
-        { icon: '🏦', label: '貸借対照表', path: '/dashboard/balance-sheet' },
-        { icon: '📒', label: '総勘定元帳', path: '/dashboard/ledger' },
       ],
     },
     {
-      label: 'その他',
+      label: '会計レポート・その他', size: 'small',
       items: [
+        { icon: '📊', label: '損益計算書', path: '/dashboard/pl' },
+        { icon: '🏦', label: '貸借対照表', path: '/dashboard/balance-sheet' },
+        { icon: '📒', label: '総勘定元帳', path: '/dashboard/ledger' },
         { icon: '↓', label: 'エクスポート', path: '/dashboard/export' },
         { icon: '⚙', label: '設定', path: '/dashboard/settings' },
       ],
@@ -129,15 +124,7 @@ export default function DashboardPage() {
   return (
     <Page>
       <div className="px-5 pt-12 pb-6">
-        <div className="flex items-center justify-between mb-8">
-          <div>
-            <p className="text-xs" style={{ color: 'var(--text3)' }}>{email}</p>
-            <h1 className="text-xl font-bold mt-0.5" style={{ color: 'var(--text)' }}>家計簿</h1>
-          </div>
-          <button onClick={handleLogout} className="text-xs border rounded-lg px-3 py-1.5" style={{ color: 'var(--text3)', borderColor: 'var(--border)' }}>
-            ログアウト
-          </button>
-        </div>
+        <h1 className="text-xl font-bold mb-6" style={{ color: 'var(--text)' }}>家計簿</h1>
 
         {/* 引き落とし・クレカアラート */}
       {(recurringAlerts.length > 0 || creditAlerts.length > 0) && (
@@ -204,40 +191,45 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      <main className="px-5 pb-6 flex flex-col gap-5">
+      <main className="px-5 pb-6 flex flex-col gap-6">
         {menuGroups.map(group => (
           <div key={group.label}>
             <p className="text-xs font-semibold mb-2 px-1" style={{ color: 'var(--text3)' }}>{group.label}</p>
-            <div className="grid grid-cols-4 gap-2">
-              {group.items.map(menu => (
-                <button
-                  key={menu.path}
-                  onClick={() => router.push(menu.path)}
-                  className="rounded-2xl border px-1 py-2.5 flex flex-col items-center justify-center gap-1 active:opacity-70 transition-opacity h-16"
-                  style={{
-                    backgroundColor: (menu as any).accent ? 'var(--accent)' : 'var(--bg2)',
-                    borderColor: (menu as any).accent ? 'var(--accent)' : 'var(--border)',
-                    color: (menu as any).accent ? '#fff' : 'var(--text)',
-                  }}
-                >
-                  <span className="text-base">{menu.icon}</span>
-                  <span className="text-xs font-medium text-center leading-tight">{menu.label}</span>
-                </button>
-              ))}
-            </div>
+            {group.size === 'small' ? (
+              <div className="rounded-2xl border overflow-hidden" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
+                {group.items.map((menu, i) => (
+                  <button key={menu.path} onClick={() => router.push(menu.path)}
+                    className="w-full flex items-center gap-3 px-4 py-3 text-left active:opacity-70"
+                    style={{ color: 'var(--text)', borderTop: i > 0 ? '1px solid var(--border)' : 'none' }}>
+                    <span className="text-sm w-6 text-center">{menu.icon}</span>
+                    <span className="text-sm flex-1">{menu.label}</span>
+                    <span className="text-xs" style={{ color: 'var(--text3)' }}>›</span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className={`grid gap-2.5 ${group.size === 'large' ? 'grid-cols-3' : 'grid-cols-4'}`}>
+                {group.items.map(menu => (
+                  <button
+                    key={menu.path}
+                    onClick={() => router.push(menu.path)}
+                    className={`rounded-2xl border px-1 flex flex-col items-center justify-center gap-1.5 active:opacity-70 transition-opacity ${group.size === 'large' ? 'py-4 h-24' : 'py-2.5 h-16'}`}
+                    style={{
+                      backgroundColor: (menu as any).accent ? 'var(--accent)' : 'var(--bg2)',
+                      borderColor: (menu as any).accent ? 'var(--accent)' : 'var(--border)',
+                      color: (menu as any).accent ? '#fff' : 'var(--text)',
+                    }}
+                  >
+                    <span className={group.size === 'large' ? 'text-2xl' : 'text-base'}>{menu.icon}</span>
+                    <span className="text-xs font-medium text-center leading-tight">{menu.label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         ))}
       </main>
 
-      <div className="fixed bottom-6 right-5">
-        <button
-          onClick={() => router.push('/dashboard/new')}
-          className="text-white rounded-full w-14 h-14 text-2xl shadow-lg flex items-center justify-center"
-          style={{ backgroundColor: 'var(--accent)' }}
-        >
-          ＋
-        </button>
-      </div>
     </Page>
   )
 }
