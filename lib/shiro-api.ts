@@ -11,7 +11,10 @@ import { NextRequest, NextResponse } from 'next/server'
  *
  * 任意の環境変数:
  * - SHIRO_HOUSEHOLD_ID: 入力先の世帯ID（households.id）。
- *   未設定なら households が1件だけのときに自動で使う。
+ *   未設定なら自動で決める（households が1件だけならそれ、
+ *   複数あっても accounts を持つ世帯が1つだけならそれ、
+ *   accounts を持つ世帯が複数あっても owner がいて accounts もある
+ *   世帯が1つだけならそれ。それ以外はエラー）。
  * - SHIRO_USER_ID: transactions.created_by に入れるユーザーID（auth.users.id）。
  *   未設定なら household_members から自動で決める
  *   （メンバーが1人ならその人、複数なら owner ロールが1人のときにその人）。
@@ -37,26 +40,77 @@ function configError(message: string): NextResponse {
   return NextResponse.json({ error: message }, { status: 500 })
 }
 
-/** 世帯IDを決める。環境変数が優先、未設定なら households が1件だけのときに自動取得。 */
+/**
+ * 世帯IDを決める。環境変数が優先。
+ * 未設定の場合は読み取りのみで安全に1件に絞れる場合だけ自動採用し、
+ * 絞れなければエラーにする（推測で選ばない）。
+ */
 async function resolveHouseholdId(
   supabase: SupabaseClient,
 ): Promise<string | NextResponse> {
   const fromEnv = process.env.SHIRO_HOUSEHOLD_ID
   if (fromEnv) return fromEnv
 
-  const { data, error } = await supabase.from('households').select('id').limit(2)
-  if (error) return configError('世帯の取得に失敗しました')
-  if (!data || data.length === 0) {
+  const { data: households, error: householdsError } = await supabase
+    .from('households')
+    .select('id')
+  if (householdsError) return configError('世帯の取得に失敗しました')
+  if (!households || households.length === 0) {
     return configError(
-      '世帯が見つかりません。SHIRO_HOUSEHOLD_ID を設定してください',
+      '世帯が見つかりません（世帯数: 0）。SHIRO_HOUSEHOLD_ID を設定してください',
     )
   }
-  if (data.length > 1) {
+  if (households.length === 1) return households[0].id as string
+
+  const householdIds = households.map((h) => h.id as string)
+
+  // accounts（勘定科目）を持つ世帯に絞る。
+  // テスト用・空の世帯が残っていても、実際に使われている世帯だけが残る想定。
+  const { data: accounts, error: accountsError } = await supabase
+    .from('accounts')
+    .select('household_id')
+    .in('household_id', householdIds)
+  if (accountsError) return configError('勘定科目の取得に失敗しました')
+
+  const withAccounts = new Set<string>()
+  for (const account of accounts ?? []) {
+    if (account.household_id) withAccounts.add(account.household_id as string)
+  }
+  const accountCandidates = householdIds.filter((id) => withAccounts.has(id))
+
+  if (accountCandidates.length === 1) return accountCandidates[0]
+
+  if (accountCandidates.length > 1) {
+    // accounts を持つ世帯が複数ある場合は、さらに
+    // household_members に owner がいる世帯に絞る。
+    const { data: owners, error: ownersError } = await supabase
+      .from('household_members')
+      .select('household_id')
+      .in('household_id', accountCandidates)
+      .eq('role', 'owner')
+    if (ownersError) return configError('世帯メンバーの取得に失敗しました')
+
+    const withOwner = new Set<string>()
+    for (const owner of owners ?? []) {
+      if (owner.household_id) withOwner.add(owner.household_id as string)
+    }
+    const ownerCandidates = accountCandidates.filter((id) => withOwner.has(id))
+
+    if (ownerCandidates.length === 1) return ownerCandidates[0]
+
     return configError(
-      '世帯が複数あるため自動で決められません。SHIRO_HOUSEHOLD_ID を設定してください',
+      '世帯を自動で決められません' +
+        `（世帯数: ${households.length}、accountsを持つ世帯: ${accountCandidates.length}、` +
+        `ownerがいてaccountsもある世帯: ${ownerCandidates.length}）。` +
+        'SHIRO_HOUSEHOLD_ID を設定してください',
     )
   }
-  return data[0].id as string
+
+  return configError(
+    '世帯を自動で決められません' +
+      `（世帯数: ${households.length}、accountsを持つ世帯: 0）。` +
+      'SHIRO_HOUSEHOLD_ID を設定してください',
+  )
 }
 
 /** ユーザーIDを決める。環境変数が優先、未設定なら household_members から自動取得。 */
