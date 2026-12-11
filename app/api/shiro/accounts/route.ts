@@ -6,7 +6,7 @@ import { authorizeShiro, isErrorResponse } from '@/lib/shiro-api'
  * 認証は POST /api/shiro/entries と同じ `x-shiro-secret` ヘッダー。
  */
 export async function GET(req: NextRequest) {
-  const ctx = authorizeShiro(req)
+  const ctx = await authorizeShiro(req)
   if (isErrorResponse(ctx)) return ctx
   const { supabase, householdId } = ctx
 

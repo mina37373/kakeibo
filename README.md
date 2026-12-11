@@ -47,8 +47,14 @@ Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/bui
   （科目を増やすのは設定画面から）。
 
 認証はヘッダー `x-shiro-secret` と環境変数 `SHIRO_API_SECRET` の照合。
-必要な環境変数は `.env.example` を参照（すべてサーバー側のみ、
-`NEXT_PUBLIC_` は付けない）。`SHIRO_API_SECRET` が未設定の間は無効（503）。
+必須の環境変数は `SHIRO_API_SECRET` と `SUPABASE_SERVICE_ROLE_KEY` のみ
+（すべてサーバー側のみ、`NEXT_PUBLIC_` は付けない）。
+`SHIRO_API_SECRET` が未設定の間は無効（503）。
+
+入力先の世帯と入力者は自動で決まる（世帯が1件だけならその世帯、
+メンバーが1人ならその人、複数なら owner ロールの人）。
+決められない場合のみ、任意の `SHIRO_HOUSEHOLD_ID` / `SHIRO_USER_ID` で
+明示できる（設定されていればそちらを優先）。
 
 ```bash
 curl -X POST https://<デプロイ先>/api/shiro/entries \
