@@ -12,14 +12,22 @@ import { authorizeShiro, dbError, fetchMaster, isErrorResponse } from '@/lib/shi
  *   "date": "2026-12-12",              // 必須 YYYY-MM-DD
  *   "description": "業務スーパー洲本店", // 必須 店名/摘要
  *   "memo": "レシートから入力",          // 任意
- *   "payment_method": "現金",            // 必須 payment_methods.name と完全一致
+ *   "payment_method": "現金",            // payment_methods.name と完全一致
  *   "lines": [                          // 必須 借方明細（1行以上）
  *     { "account": "食費", "amount": 3240, "memo": "任意", "tax_rate": 8 }
  *   ]
  * }
  *
+ * 貸方は payment_method（支払方法に紐づく科目）か、credit_account
+ * （貸方科目名を直接指定。収入入力などに使う）のどちらか一方を必須とする。
+ * 両方指定・どちらも無しは 400。収入入力の例:
+ * { "date": "2026-12-01", "description": "洲本ペイ プレミアム分",
+ *   "credit_account": "その他収入",
+ *   "lines": [{ "account": "すもとペイ", "amount": 10000, "tax_rate": 0 }] }
+ *
  * 仕訳は既存のレシート入力（app/dashboard/new/receipt）と同じ形:
  *   借方: lines の各科目 / 貸方: 支払方法に紐づく科目（payment_methods.account_id）
+ *   または credit_account で指定した科目
  * クレジットカード払いでも貸方はカード科目にする（クレカ引き落とし画面の残高計算に合わせる）。
  *
  * 科目名・支払方法名が既存にない場合は自動作成せず 400 エラーを返す
@@ -83,7 +91,7 @@ function parseLines(raw: unknown): ParsedLine[] | NextResponse {
   return parsedLines
 }
 
-/** 明細から借方＋貸方（支払方法科目）の仕訳行を組み立てる。POST / PUT 共通。 */
+/** 明細から借方＋貸方の仕訳行を組み立てる。POST / PUT 共通。 */
 function buildEntries(
   transactionId: string,
   parsedLines: ParsedLine[],
@@ -129,31 +137,50 @@ export async function POST(req: NextRequest) {
   const memo = typeof body.memo === 'string' ? body.memo : null
   const paymentMethodName =
     typeof body.payment_method === 'string' ? body.payment_method.trim() : ''
+  const creditAccountName =
+    typeof body.credit_account === 'string' ? body.credit_account.trim() : ''
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) {
     return badRequest('date は YYYY-MM-DD 形式で指定してください')
   }
   if (!description) return badRequest('description（店名/摘要）は必須です')
-  if (!paymentMethodName) return badRequest('payment_method は必須です')
+  // 貸方は payment_method（支払方法経由）か credit_account（科目直接指定）の
+  // どちらか一方だけを受け付ける。
+  if (paymentMethodName && creditAccountName) {
+    return badRequest(
+      'payment_method と credit_account はどちらか一方だけを指定してください',
+    )
+  }
+  if (!paymentMethodName && !creditAccountName) {
+    return badRequest(
+      'payment_method か credit_account のどちらか一方を指定してください',
+    )
+  }
   const parsedLines = parseLines(body.lines)
   if (parsedLines instanceof NextResponse) return parsedLines
 
   // 科目・支払方法は世帯の既存マスタから名前で引く。無ければ作らずエラー。
-  const [{ data: accounts, error: accError }, { data: pms, error: pmError }] =
-    await Promise.all([
-      fetchMaster<{ id: string; name: string; type: string }>(
-        supabase, 'accounts', householdId,
-      ),
-      fetchMaster<{ id: string; name: string; kind: string; account_id: string }>(
-        supabase, 'payment_methods', householdId,
-      ),
-    ])
+  // credit_account 直接指定時は支払方法マスタは不要なので取得しない。
+  const [{ data: accounts, error: accError }, pmResult] = await Promise.all([
+    fetchMaster<{ id: string; name: string; type: string }>(
+      supabase, 'accounts', householdId,
+    ),
+    paymentMethodName
+      ? fetchMaster<{ id: string; name: string; kind: string; account_id: string }>(
+          supabase, 'payment_methods', householdId,
+        )
+      : Promise.resolve({ data: null, error: null }),
+  ])
   if (accError) return dbError('勘定科目の取得に失敗しました', accError)
-  if (pmError) return dbError('支払方法の取得に失敗しました', pmError)
+  if (pmResult.error) return dbError('支払方法の取得に失敗しました', pmResult.error)
+  const pms = pmResult.data
 
   const accountByName = new Map((accounts ?? []).map((a) => [a.name, a]))
   const unknownAccounts = [
     ...new Set(
-      parsedLines.map((l) => l.account).filter((name) => !accountByName.has(name)),
+      [
+        ...parsedLines.map((l) => l.account),
+        ...(creditAccountName ? [creditAccountName] : []),
+      ].filter((name) => !accountByName.has(name)),
     ),
   ]
   if (unknownAccounts.length > 0) {
@@ -163,12 +190,26 @@ export async function POST(req: NextRequest) {
     })
   }
 
-  const pm = (pms ?? []).find((p) => p.name === paymentMethodName)
-  if (!pm) {
-    return badRequest('存在しない支払方法名です', {
-      available_payment_methods: (pms ?? []).map((p) => p.name),
-    })
+  // 貸方科目を決める。payment_method 経由は従来通り支払方法の科目、
+  // credit_account 指定時はその科目そのもの。
+  let creditAccountId: string
+  let paymentMethod: string | null = null
+  if (paymentMethodName) {
+    const pm = (pms ?? []).find((p) => p.name === paymentMethodName)
+    if (!pm) {
+      return badRequest('存在しない支払方法名です', {
+        available_payment_methods: (pms ?? []).map((p) => p.name),
+      })
+    }
+    creditAccountId = pm.account_id
+    paymentMethod = pm.name
+  } else {
+    creditAccountId = accountByName.get(creditAccountName)!.id
   }
+  const creditAccount =
+    creditAccountName ||
+    (accounts ?? []).find((a) => a.id === creditAccountId)?.name ||
+    null
 
   let { data: txn, error: txnError } = await supabase
     .from('transactions')
@@ -191,7 +232,7 @@ export async function POST(req: NextRequest) {
       : NextResponse.json({ error: '取引の登録に失敗しました' }, { status: 500 })
   }
 
-  const entries = buildEntries(txn.id, parsedLines, accountByName, pm.account_id)
+  const entries = buildEntries(txn.id, parsedLines, accountByName, creditAccountId)
   const { error: entryError } = await supabase.from('journal_entries').insert(entries)
   if (entryError) {
     // 仕訳が入らなかった取引だけを取り消す（今回作った行のみ。既存データには触れない）
@@ -204,7 +245,8 @@ export async function POST(req: NextRequest) {
       transaction_id: txn.id,
       date,
       description,
-      payment_method: pm.name,
+      payment_method: paymentMethod,
+      credit_account: creditAccount,
       total: parsedLines.reduce((sum, l) => sum + l.amount, 0),
       lines: parsedLines,
     },

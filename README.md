@@ -50,8 +50,12 @@ Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/bui
 - `GET /api/shiro/summary` — 月別・勘定科目別の集計（読み取り専用）。
   `?month=YYYY-MM` 指定時はその月、未指定時は直近12ヶ月。
   科目名・type 別に debit / credit 合計（net = debit − credit）を返す。
-- `POST /api/shiro/entries` — 支出を1件登録。仕訳はレシート入力と同じ形
-  （借方: 明細の科目 / 貸方: 支払方法に紐づく科目）。
+- `POST /api/shiro/entries` — 取引を1件登録。仕訳はレシート入力と同じ形
+  （借方: 明細の科目 / 貸方: 支払方法に紐づく科目、または
+  `credit_account` で直接指定した科目）。
+  貸方は `payment_method`（支払方法名）と `credit_account`（貸方科目名）の
+  どちらか一方を必須とし、両方指定・どちらも無しは 400 エラー。
+  `credit_account` は収入入力（借方: 資産科目 / 貸方: その他収入など）に使う。
   明細 `lines[]` には任意で `tax_rate`（0 / 8 / 10、パーセント表記）を
   指定でき、`journal_entries.tax_rate` に保存される。`amount` は税込金額
   として扱い、`tax_included` は既定で `true`（任意で明示も可）。
@@ -106,6 +110,15 @@ curl -X POST https://<デプロイ先>/api/shiro/entries \
   -H 'Content-Type: application/json' \
   -H 'x-shiro-secret: <SHIRO_API_SECRET>' \
   -d '{"date":"2026-12-12","description":"業務スーパー洲本店","payment_method":"現金","lines":[{"account":"食費","amount":3240}]}'
+```
+
+収入入力（貸方科目を直接指定）の例:
+
+```bash
+curl -X POST https://<デプロイ先>/api/shiro/entries \
+  -H 'Content-Type: application/json' \
+  -H 'x-shiro-secret: <SHIRO_API_SECRET>' \
+  -d '{"date":"2026-12-01","description":"洲本ペイ プレミアム分","credit_account":"その他収入","lines":[{"account":"すもとペイ","amount":10000,"tax_rate":0}]}'
 ```
 
 ### トラブルシューティング（500エラー時）
