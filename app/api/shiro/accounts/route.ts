@@ -12,18 +12,14 @@ export async function GET(req: NextRequest) {
 
   const [{ data: accounts, error: accError }, { data: pms, error: pmError }] =
     await Promise.all([
-      fetchMaster<{ name: string; type: string }>(
-        supabase, 'accounts', 'name, type', householdId, 'display_order',
-      ),
-      fetchMaster<{ name: string; kind: string }>(
-        supabase, 'payment_methods', 'name, kind', householdId, 'created_at',
-      ),
+      fetchMaster<{ name: string; type: string }>(supabase, 'accounts', householdId),
+      fetchMaster<{ name: string; kind: string }>(supabase, 'payment_methods', householdId),
     ])
   if (accError) return dbError('勘定科目の取得に失敗しました', accError)
   if (pmError) return dbError('支払方法の取得に失敗しました', pmError)
 
   return NextResponse.json({
-    accounts: accounts ?? [],
-    payment_methods: pms ?? [],
+    accounts: (accounts ?? []).map((a) => ({ name: a.name, type: a.type })),
+    payment_methods: (pms ?? []).map((p) => ({ name: p.name, kind: p.kind })),
   })
 }

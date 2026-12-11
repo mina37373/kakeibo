@@ -10,16 +10,22 @@ import { NextRequest, NextResponse } from 'next/server'
  * - SUPABASE_SERVICE_ROLE_KEY: RLSを迂回して書き込むためのサービスロールキー。
  *
  * 任意の環境変数:
- * - SHIRO_HOUSEHOLD_ID: 入力先の世帯ID（households.id）。
- *   未設定なら自動で決める（households が1件だけならそれ、
- *   複数あっても household_members に owner がいる世帯が1つだけならそれ。
- *   それ以外はエラー。accounts.household_id には依存しない）。
- * - SHIRO_USER_ID: transactions.created_by に入れるユーザーID（auth.users.id）。
- *   未設定なら household_members から自動で決める
- *   （メンバーが1人ならその人、複数なら owner ロールが1人のときにその人）。
+ * - SHIRO_HOUSEHOLD_ID: 入力先の世帯ID（households.id）。設定されていれば最優先。
+ * - SHIRO_USER_ID: transactions.created_by に入れるユーザーID。設定されていれば最優先。
  * - SUPABASE_URL: 未設定なら lib/supabase.ts と同じURLを使う。
  *
- * 既存データの変更・削除は一切行わない。世帯・メンバーの自動取得は読み取りのみ。
+ * 世帯・ユーザーの自動判定について:
+ * 本番DBでは household_members の取得や accounts.household_id での絞り込みが
+ * Bad Request になる（テーブル/カラムの移行が未完了の可能性）一方、
+ * households の取得は通ることが確認されている。既存画面は household_members の
+ * エラーを確認していないため、テーブルが無くても画面は動いてしまう。
+ * そのためここでは、存在が確認できないカラム名をクエリに書かず、
+ * select('*') で取得してJS側で判定する。household_members が読めない場合は
+ * transactions / accounts に実際に付いている household_id と
+ * households.created_by から判定し、それでも1件に絞れなければ
+ * 推測せずエラーにして SHIRO_HOUSEHOLD_ID / SHIRO_USER_ID の設定を促す。
+ *
+ * 既存データの変更・削除は一切行わない。自動判定の取得は読み取りのみ。
  */
 
 export type ShiroContext = {
@@ -27,6 +33,8 @@ export type ShiroContext = {
   householdId: string
   userId: string
 }
+
+type Row = Record<string, unknown>
 
 function secretMatches(provided: string | null, expected: string): boolean {
   if (!provided) return false
@@ -39,9 +47,15 @@ function configError(message: string): NextResponse {
   return NextResponse.json({ error: message }, { status: 500 })
 }
 
-type SupabaseErrorLike = { code?: string; message?: string; hint?: string }
+type SupabaseErrorLike = {
+  code?: string
+  message?: string
+  hint?: string
+  details?: string
+  status?: number
+}
 
-/** DBエラーの詳細付き500。秘密情報は含めない（code/message/hintのみ）。 */
+/** DBエラーの詳細付き500。秘密情報は含めない。 */
 export function dbError(message: string, error: SupabaseErrorLike): NextResponse {
   return NextResponse.json(
     {
@@ -50,86 +64,139 @@ export function dbError(message: string, error: SupabaseErrorLike): NextResponse
         code: error.code ?? null,
         message: error.message ?? null,
         hint: error.hint ?? null,
+        details: error.details ?? null,
+        status: error.status ?? null,
       },
     },
     { status: 500 },
   )
 }
 
-/**
- * 世帯IDを決める。環境変数が優先。
- * 未設定の場合は読み取りのみで安全に1件に絞れる場合だけ自動採用し、
- * 絞れなければエラーにする（推測で選ばない）。
- */
-async function resolveHouseholdId(
-  supabase: SupabaseClient,
-): Promise<string | NextResponse> {
-  const fromEnv = process.env.SHIRO_HOUSEHOLD_ID
-  if (fromEnv) return fromEnv
+function str(row: Row | undefined, key: string): string | null {
+  const v = row?.[key]
+  return typeof v === 'string' && v.length > 0 ? v : null
+}
 
-  const { data: households, error: householdsError } = await supabase
-    .from('households')
-    .select('id')
-  if (householdsError) return dbError('世帯の取得に失敗しました', householdsError)
-  if (!households || households.length === 0) {
+/** select('*') で全行取得。失敗したら null（呼び出し側で代替判定に回す）。 */
+async function fetchAll(
+  supabase: SupabaseClient,
+  table: string,
+): Promise<Row[] | null> {
+  const { data, error } = await supabase.from(table).select('*')
+  if (error || !data) return null
+  return data as Row[]
+}
+
+/**
+ * 行の集合から household_id の分布を見る。
+ * household_id が付いている行が1つの世帯にだけ属していればその世帯IDを返す。
+ * 複数世帯に分散している／全行NULL／カラム自体が無い場合は null。
+ */
+function soleHouseholdId(rows: Row[] | null): string | null {
+  if (!rows) return null
+  const ids = new Set<string>()
+  for (const row of rows) {
+    const id = str(row, 'household_id')
+    if (id) ids.add(id)
+  }
+  return ids.size === 1 ? [...ids][0] : null
+}
+
+/** 世帯IDとユーザーIDをまとめて決める。環境変数が最優先。 */
+async function resolveHouseholdAndUser(
+  supabase: SupabaseClient,
+): Promise<{ householdId: string; userId: string } | NextResponse> {
+  const envHouseholdId = process.env.SHIRO_HOUSEHOLD_ID || null
+  const envUserId = process.env.SHIRO_USER_ID || null
+  if (envHouseholdId && envUserId) {
+    return { householdId: envHouseholdId, userId: envUserId }
+  }
+
+  const households = await fetchAll(supabase, 'households')
+  if (households === null) {
+    return configError(
+      '世帯の取得に失敗しました。SHIRO_HOUSEHOLD_ID と SHIRO_USER_ID を設定してください',
+    )
+  }
+  if (households.length === 0 && !envHouseholdId) {
     return configError(
       '世帯が見つかりません（世帯数: 0）。SHIRO_HOUSEHOLD_ID を設定してください',
     )
   }
-  if (households.length === 1) return households[0].id as string
 
-  const householdIds = households.map((h) => h.id as string)
+  // household_members は本番で読めない場合がある。読めなくても即エラーにせず、
+  // 他の実データからの判定に回す。
+  const members = await fetchAll(supabase, 'household_members')
 
-  // accounts.household_id には依存しない（本番で Bad Request になるため）。
-  // household_members に owner がいる世帯に絞る。空・テスト世帯には
-  // owner メンバーがいない想定。1件に絞れなければ推測せずエラー。
-  const { data: owners, error: ownersError } = await supabase
-    .from('household_members')
-    .select('household_id')
-    .in('household_id', householdIds)
-    .eq('role', 'owner')
-  if (ownersError) return dbError('世帯メンバーの取得に失敗しました', ownersError)
-
-  const withOwner = new Set<string>()
-  for (const owner of owners ?? []) {
-    if (owner.household_id) withOwner.add(owner.household_id as string)
+  let householdId = envHouseholdId
+  if (!householdId) {
+    if (households.length === 1) {
+      householdId = str(households[0], 'id')
+    }
+    if (!householdId && members) {
+      // owner がいる世帯が1つだけならそれ（空・テスト世帯には owner がいない想定）
+      const ownerHouseholds = new Set<string>()
+      for (const m of members) {
+        if (m.role === 'owner') {
+          const id = str(m, 'household_id')
+          if (id) ownerHouseholds.add(id)
+        }
+      }
+      if (ownerHouseholds.size === 1) householdId = [...ownerHouseholds][0]
+    }
+    if (!householdId) {
+      // 実際に取引・科目が紐づいている世帯が1つだけならそれ
+      const transactions = await fetchAll(supabase, 'transactions')
+      householdId = soleHouseholdId(transactions)
+      if (!householdId) {
+        const accounts = await fetchAll(supabase, 'accounts')
+        householdId = soleHouseholdId(accounts)
+      }
+    }
+    if (!householdId) {
+      return configError(
+        '世帯が複数あるため自動で決められません' +
+          `（世帯数: ${households.length}）。` +
+          'SHIRO_HOUSEHOLD_ID を設定してください（手順はREADME参照）',
+      )
+    }
   }
-  const ownerCandidates = householdIds.filter((id) => withOwner.has(id))
 
-  if (ownerCandidates.length === 1) return ownerCandidates[0]
-
-  return configError(
-    '世帯を自動で決められません' +
-      `（世帯数: ${households.length}、ownerがいる世帯: ${ownerCandidates.length}）。` +
-      'SHIRO_HOUSEHOLD_ID を設定してください',
-  )
-}
-
-/** ユーザーIDを決める。環境変数が優先、未設定なら household_members から自動取得。 */
-async function resolveUserId(
-  supabase: SupabaseClient,
-  householdId: string,
-): Promise<string | NextResponse> {
-  const fromEnv = process.env.SHIRO_USER_ID
-  if (fromEnv) return fromEnv
-
-  const { data, error } = await supabase
-    .from('household_members')
-    .select('user_id, role')
-    .eq('household_id', householdId)
-  if (error) return dbError('世帯メンバーの取得に失敗しました', error)
-  if (!data || data.length === 0) {
+  let userId = envUserId
+  if (!userId && members) {
+    const mine = members.filter((m) => str(m, 'household_id') === householdId)
+    if (mine.length === 1) {
+      userId = str(mine[0], 'user_id')
+    } else if (mine.length > 1) {
+      const owners = mine.filter((m) => m.role === 'owner')
+      if (owners.length === 1) userId = str(owners[0], 'user_id')
+    }
+  }
+  if (!userId) {
+    // households.created_by（既存コードの insert で使われているカラム）
+    const household = households.find((h) => str(h, 'id') === householdId)
+    userId = str(household, 'created_by')
+  }
+  if (!userId) {
+    // 既存取引の created_by が1人だけならその人
+    const transactions = await fetchAll(supabase, 'transactions')
+    if (transactions) {
+      const creators = new Set<string>()
+      for (const t of transactions) {
+        const id = str(t, 'created_by')
+        if (id) creators.add(id)
+      }
+      if (creators.size === 1) userId = [...creators][0]
+    }
+  }
+  if (!userId) {
     return configError(
-      '世帯メンバーが見つかりません。SHIRO_USER_ID を設定してください',
+      '入力者（ユーザー）を自動で決められません。' +
+        'SHIRO_USER_ID を設定してください（手順はREADME参照）',
     )
   }
-  if (data.length === 1) return data[0].user_id as string
 
-  const owners = data.filter((m) => m.role === 'owner')
-  if (owners.length === 1) return owners[0].user_id as string
-  return configError(
-    '世帯メンバーが複数いて owner も1人に決まらないため、SHIRO_USER_ID を設定してください',
-  )
+  return { householdId, userId }
 }
 
 /** 認証と環境変数の確認。問題があれば NextResponse を、正常なら context を返す。 */
@@ -161,13 +228,10 @@ export async function authorizeShiro(
     auth: { persistSession: false, autoRefreshToken: false },
   })
 
-  const householdId = await resolveHouseholdId(supabase)
-  if (householdId instanceof NextResponse) return householdId
+  const resolved = await resolveHouseholdAndUser(supabase)
+  if (resolved instanceof NextResponse) return resolved
 
-  const userId = await resolveUserId(supabase, householdId)
-  if (userId instanceof NextResponse) return userId
-
-  return { supabase, householdId, userId }
+  return { supabase, householdId: resolved.householdId, userId: resolved.userId }
 }
 
 export function isErrorResponse(
@@ -177,27 +241,31 @@ export function isErrorResponse(
 }
 
 /**
- * マスタ（accounts / payment_methods）を世帯で絞って取得する。
- * household_id 絞り込みでエラーになる本番環境があるため、
- * その場合は絞り込みなしで再取得する（既存画面も絞り込みなしで取得している）。
+ * マスタ（accounts / payment_methods）を全件取得し、JS側で世帯に絞る。
+ * household_id カラムが無い／全行NULLの本番環境でも動くよう、
+ * クエリにはカラム名を書かず select('*') のみ使う。並び順もJS側で付ける。
  * 読み取りのみ。
  */
 export async function fetchMaster<T>(
   supabase: SupabaseClient,
   table: 'accounts' | 'payment_methods',
-  columns: string,
   householdId: string,
-  orderColumn?: string,
 ): Promise<{ data: T[] | null; error: SupabaseErrorLike | null }> {
-  const build = (filtered: boolean) => {
-    let q = supabase.from(table).select(columns)
-    if (filtered) q = q.eq('household_id', householdId)
-    if (orderColumn) q = q.order(orderColumn)
-    return q
-  }
-  const first = await build(true)
-  if (!first.error) return { data: first.data as T[] | null, error: null }
-  const second = await build(false)
-  if (!second.error) return { data: second.data as T[] | null, error: null }
-  return { data: null, error: second.error }
+  const { data, error } = await supabase.from(table).select('*')
+  if (error) return { data: null, error }
+  const rows = (data ?? []) as Row[]
+
+  const mine = rows.filter((r) => str(r, 'household_id') === householdId)
+  // 世帯に紐づく行があればそれだけ、無ければ全件（既存画面と同じ見え方）
+  const target = mine.length > 0 ? mine : rows
+
+  const sorted = [...target].sort((a, b) => {
+    const ao = typeof a.display_order === 'number' ? a.display_order : null
+    const bo = typeof b.display_order === 'number' ? b.display_order : null
+    if (ao !== null && bo !== null && ao !== bo) return ao - bo
+    const ac = str(a, 'created_at') ?? ''
+    const bc = str(b, 'created_at') ?? ''
+    return ac < bc ? -1 : ac > bc ? 1 : 0
+  })
+  return { data: sorted as T[], error: null }
 }
