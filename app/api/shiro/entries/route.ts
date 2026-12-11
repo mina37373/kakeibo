@@ -33,7 +33,7 @@ function badRequest(message: string, extra?: Record<string, unknown>) {
 }
 
 export async function POST(req: NextRequest) {
-  const ctx = authorizeShiro(req)
+  const ctx = await authorizeShiro(req)
   if (isErrorResponse(ctx)) return ctx
   const { supabase, householdId, userId } = ctx
 
