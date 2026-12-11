@@ -118,9 +118,9 @@ export default function AnalyticsPage() {
       setCategoryTotals(sorted)
     }
 
-    // 過去6ヶ月
+    // 過去12ヶ月（年間タブ・推移で共通）
     const months: string[] = []
-    for (let i = 5; i >= 0; i--) {
+    for (let i = 11; i >= 0; i--) {
       const d = new Date(month + '-01')
       d.setMonth(d.getMonth() - i)
       months.push(d.toISOString().slice(0, 7))
@@ -139,7 +139,7 @@ export default function AnalyticsPage() {
           .reduce((s: number, e: any) => s + e.debit_amount, 0)
         const inc = entries.filter((e: any) => e.accounts?.type === 'income' && e.credit_amount > 0)
           .reduce((s: number, e: any) => s + e.credit_amount, 0)
-        return { month: m.slice(5), expense: exp, income: inc }
+        return { month: m, expense: exp, income: inc }
       })
       setMonthlyData(result)
     }
@@ -234,11 +234,11 @@ export default function AnalyticsPage() {
           <p className="text-center py-8" style={{ color: 'var(--text3)' }}>読み込み中...</p>
         ) : tab === 'yearly' ? (
           <div className="rounded-2xl border p-4" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
-            <h2 className="text-xs font-medium mb-3" style={{ color: 'var(--text3)' }}>{month.slice(0, 4)}年 年間合計</h2>
+            <h2 className="text-xs font-medium mb-3" style={{ color: 'var(--text3)' }}>過去12ヶ月の合計</h2>
             <div className="flex flex-col gap-2">
               {monthlyData.map(m => (
                 <div key={m.month} className="flex items-center gap-3">
-                  <span className="text-xs w-8 shrink-0" style={{ color: 'var(--text3)' }}>{m.month}月</span>
+                  <span className="text-xs w-14 shrink-0" style={{ color: 'var(--text3)' }}>{m.month.slice(2, 4)}/{m.month.slice(5)}月</span>
                   <div className="flex-1 flex flex-col gap-0.5">
                     <div className="flex items-center gap-2">
                       <div className="flex-1 rounded-full h-1.5" style={{ backgroundColor: 'var(--bg3)' }}>
@@ -258,15 +258,15 @@ export default function AnalyticsPage() {
             </div>
             <div className="mt-4 pt-3 border-t flex justify-between" style={{ borderColor: 'var(--border)' }}>
               <div className="text-center">
-                <p className="text-xs" style={{ color: 'var(--text3)' }}>年間支出</p>
+                <p className="text-xs" style={{ color: 'var(--text3)' }}>12ヶ月支出</p>
                 <p className="text-sm font-bold" style={{ color: 'var(--text)' }}>¥{monthlyData.reduce((s, m) => s + m.expense, 0).toLocaleString()}</p>
               </div>
               <div className="text-center">
-                <p className="text-xs" style={{ color: 'var(--text3)' }}>年間収入</p>
+                <p className="text-xs" style={{ color: 'var(--text3)' }}>12ヶ月収入</p>
                 <p className="text-sm font-bold" style={{ color: 'var(--accent)' }}>¥{monthlyData.reduce((s, m) => s + m.income, 0).toLocaleString()}</p>
               </div>
               <div className="text-center">
-                <p className="text-xs" style={{ color: 'var(--text3)' }}>年間収支</p>
+                <p className="text-xs" style={{ color: 'var(--text3)' }}>12ヶ月収支</p>
                 {(() => { const b = monthlyData.reduce((s, m) => s + m.income - m.expense, 0); return <p className="text-sm font-bold" style={{ color: b >= 0 ? 'var(--accent)' : '#f87171' }}>{b >= 0 ? '+' : ''}¥{b.toLocaleString()}</p> })()}
               </div>
             </div>
@@ -274,8 +274,18 @@ export default function AnalyticsPage() {
         ) : tab === 'trend' ? (
           <div className="rounded-2xl border p-4" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
             <h2 className="text-xs font-medium mb-4" style={{ color: 'var(--text3)' }}>過去6ヶ月の推移</h2>
-            <div className="flex items-end gap-2" style={{ height: '140px' }}>
-              {monthlyData.map(m => (
+            <div className="flex gap-2">
+              <div className="flex flex-col justify-between text-right shrink-0" style={{ height: '120px' }}>
+                <span className="text-[10px]" style={{ color: 'var(--text3)' }}>¥{(maxVal / 10000).toFixed(0)}万</span>
+                <span className="text-[10px]" style={{ color: 'var(--text3)' }}>¥{(maxVal / 20000).toFixed(0)}万</span>
+                <span className="text-[10px]" style={{ color: 'var(--text3)' }}>0</span>
+              </div>
+              <div className="flex-1 relative">
+                <div className="absolute left-0 right-0 border-t border-dashed" style={{ top: '0', borderColor: 'var(--border)' }} />
+                <div className="absolute left-0 right-0 border-t border-dashed" style={{ top: '60px', borderColor: 'var(--border)' }} />
+                <div className="absolute left-0 right-0 border-t" style={{ top: '120px', borderColor: 'var(--border)' }} />
+            <div className="flex items-end gap-2 relative" style={{ height: '140px' }}>
+              {monthlyData.slice(-6).map(m => (
                 <div key={m.month} className="flex-1 flex flex-col items-center gap-1">
                   <div className="w-full flex gap-0.5 items-end" style={{ height: '120px' }}>
                     <div className="flex-1 rounded-t opacity-70"
@@ -283,9 +293,11 @@ export default function AnalyticsPage() {
                     <div className="flex-1 rounded-t"
                       style={{ height: `${maxVal > 0 ? (m.income / maxVal) * 100 : 0}%`, minHeight: m.income > 0 ? '2px' : '0', backgroundColor: 'var(--accent)' }} />
                   </div>
-                  <p className="text-xs" style={{ color: 'var(--text3)' }}>{m.month}</p>
+                  <p className="text-xs" style={{ color: 'var(--text3)' }}>{Number(m.month.slice(5))}月</p>
                 </div>
               ))}
+            </div>
+              </div>
             </div>
             <div className="flex gap-4 justify-center mt-2 text-xs" style={{ color: 'var(--text3)' }}>
               <span className="flex items-center gap-1">
