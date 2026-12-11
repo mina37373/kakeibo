@@ -14,7 +14,7 @@ export function Header({ title, backPath, right }: { title: string; backPath?: s
   const router = useRouter()
   return (
     <header
-      className="px-5 py-4 flex items-center gap-3 border-b sticky top-0 z-10"
+      className="px-6 py-4 flex items-center gap-3 border-b sticky top-0 z-10"
       style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
     >
       {backPath && (
@@ -29,7 +29,7 @@ export function Header({ title, backPath, right }: { title: string; backPath?: s
 export function Card({ children, className = '' }: { children: React.ReactNode; className?: string }) {
   return (
     <div
-      className={`rounded-2xl border p-4 ${className}`}
+      className={`rounded-2xl border p-5 ${className}`}
       style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}
     >
       {children}
