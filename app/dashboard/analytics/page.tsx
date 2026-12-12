@@ -373,7 +373,7 @@ export default function AnalyticsPage() {
                     ))}
                   </div>
                   <p className="text-xs whitespace-nowrap" style={{ color: 'var(--text3)' }}>{m.month}</p>
-                  <p className="text-xs font-medium whitespace-nowrap" style={{ color: 'var(--text)' }}>¥{(total / 10000).toFixed(1)}万</p>
+                  <p className="text-[10px] font-medium whitespace-nowrap tracking-tight" style={{ color: 'var(--text)' }}>¥{total.toLocaleString()}</p>
                 </div>
               )
             })}
@@ -493,15 +493,15 @@ export default function AnalyticsPage() {
             {selectedSlice.groupLabel && (
               <text x={cx} y={cy + 5} textAnchor="middle" fontSize="9" fill="var(--accent)" style={{ pointerEvents: 'none' }}>{selectedSlice.groupLabel}</text>
             )}
-            <text x={cx} y={cy + 19} textAnchor="middle" fontSize="10" fontWeight="bold" fill="var(--text)" style={{ pointerEvents: 'none' }}>
-              ¥{(selectedSlice.total / 10000).toFixed(1)}万
+            <text x={cx} y={cy + 19} textAnchor="middle" fontSize="9" fontWeight="bold" fill="var(--text)" style={{ pointerEvents: 'none' }}>
+              ¥{selectedSlice.total.toLocaleString()}
             </text>
           </>
         ) : (
           <>
             <text x={cx} y={cy - 6} textAnchor="middle" fontSize="10" fill="var(--text3)" style={{ pointerEvents: 'none' }}>合計</text>
-            <text x={cx} y={cy + 10} textAnchor="middle" fontSize="11" fontWeight="bold" fill="var(--text)" style={{ pointerEvents: 'none' }}>
-              ¥{(pieTotal / 10000).toFixed(1)}万
+            <text x={cx} y={cy + 10} textAnchor="middle" fontSize="10" fontWeight="bold" fill="var(--text)" style={{ pointerEvents: 'none' }}>
+              ¥{pieTotal.toLocaleString()}
             </text>
           </>
         )}
