@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
-import { Plus, Receipt, PieChart, CreditCard, RefreshCw, Calendar, BarChart3, Wallet, TrendingUp, Settings } from 'lucide-react'
+import { Plus, Receipt, PieChart, CreditCard, RefreshCw, Calendar, BarChart3, Wallet, TrendingUp, Settings, FileText } from 'lucide-react'
 
 const MENU_GROUPS = [
   {
@@ -21,6 +21,7 @@ const MENU_GROUPS = [
     label: '分析・レポート',
     items: [
       { icon: BarChart3, label: '集計グラフ', path: '/dashboard/analytics' },
+      { icon: FileText, label: '月次レポート', path: '/dashboard/monthly-report' },
       { icon: Wallet, label: '予算管理', path: '/dashboard/budget' },
       { icon: TrendingUp, label: '投資管理', path: '/dashboard/investments' },
     ],
