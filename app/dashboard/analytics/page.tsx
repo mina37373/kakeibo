@@ -611,7 +611,7 @@ export default function AnalyticsPage() {
 
   return (
     <Page>
-      <Header title="集計・グラフ" backPath="/dashboard" />
+      <Header title="集計・グラフ" backPath="/dashboard" right={<button onClick={() => router.push('/dashboard/monthly-report')} className="no-print text-xs border rounded-lg px-3 py-1.5" style={{ color: 'var(--text3)', borderColor: 'var(--border)' }}>月次レポート</button>} />
       <main className="max-w-lg md:max-w-2xl mx-auto p-4 flex flex-col gap-4">
 
         {/* 月選択 + 収支サマリー（1つの枠にまとめる） */}
