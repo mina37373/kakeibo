@@ -39,6 +39,10 @@ function NewTransactionForm() {
   const [paymentMethodId, setPaymentMethodId] = useState('')
   const [accounts, setAccounts] = useState<Account[]>([])
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([])
+  // よく使う順に並べるための直近の使用回数（科目ID／支払方法IDごと）
+  const [accountUsage, setAccountUsage] = useState<Record<string, number>>({})
+  // 支出・収入それぞれで前回使った支払方法（初期選択用）
+  const [defaultPaymentIds, setDefaultPaymentIds] = useState<{ expense: string; income: string }>({ expense: '', income: '' })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [receiptFile, setReceiptFile] = useState<File | null>(null)
@@ -152,9 +156,46 @@ function NewTransactionForm() {
     const { data: pms } = await supabase.from('payment_methods').select('*').order('created_at')
     let sortedPms: PaymentMethod[] = []
     if (pms) {
+      // 直近の取引から科目・支払方法の使用回数と、前回使った支払方法を調べる
+      const { data: recentTxns } = await supabase
+        .from('transactions')
+        .select('created_at, journal_entries(account_id, debit_amount, credit_amount, accounts(type))')
+        .order('created_at', { ascending: false })
+        .limit(500)
+      const accCounts: Record<string, number> = {}
+      const pmCountsByAccount: Record<string, number> = {}
+      const latestPaymentAccount: { expense: string; income: string } = { expense: '', income: '' }
+      for (const txn of recentTxns ?? []) {
+        const entries: any[] = (txn as any).journal_entries ?? []
+        const hasExpense = entries.some(e => e.accounts?.type === 'expense' && e.debit_amount !== 0)
+        const hasIncome = entries.some(e => e.accounts?.type === 'income' && e.credit_amount > 0)
+        for (const e of entries) {
+          const t = e.accounts?.type
+          if ((t === 'expense' && e.debit_amount !== 0) || (t === 'income' && e.credit_amount > 0)) {
+            accCounts[e.account_id] = (accCounts[e.account_id] ?? 0) + 1
+          }
+          if (t === 'asset' || t === 'liability') {
+            pmCountsByAccount[e.account_id] = (pmCountsByAccount[e.account_id] ?? 0) + 1
+            if (hasExpense && e.credit_amount > 0 && !latestPaymentAccount.expense) latestPaymentAccount.expense = e.account_id
+            if (hasIncome && e.debit_amount > 0 && !latestPaymentAccount.income) latestPaymentAccount.income = e.account_id
+          }
+        }
+      }
+      setAccountUsage(accCounts)
       const kindOrder: Record<string, number> = { cash: 0, bank: 1, debit: 2, credit_card: 3, e_money: 4, other: 5 }
-      sortedPms = [...pms].sort((a, b) => (kindOrder[a.kind] ?? 9) - (kindOrder[b.kind] ?? 9))
+      sortedPms = [...pms].sort((a, b) =>
+        (pmCountsByAccount[b.account_id] ?? 0) - (pmCountsByAccount[a.account_id] ?? 0)
+        || (kindOrder[a.kind] ?? 9) - (kindOrder[b.kind] ?? 9))
       setPaymentMethods(sortedPms)
+      // 前回の支払方法（この端末で最後に登録したもの、無ければ直近の取引のもの）を初期選択にする
+      const resolveDefault = (t: 'expense' | 'income') => {
+        const saved = localStorage.getItem(`last_payment_method_id_${t}`)
+        if (saved && sortedPms.some(pm => pm.id === saved)) return saved
+        return sortedPms.find(pm => pm.account_id === latestPaymentAccount[t])?.id ?? ''
+      }
+      const defaults = { expense: resolveDefault('expense'), income: resolveDefault('income') }
+      setDefaultPaymentIds(defaults)
+      if (!editId && (type === 'expense' || type === 'income')) setPaymentMethodId(defaults[type])
     }
     return { accs: accs ?? [], pms: sortedPms }
   }
@@ -208,12 +249,14 @@ function NewTransactionForm() {
   }
 
   const pinnedIds: string[] = JSON.parse(localStorage.getItem('pinned_accounts') ?? '[]')
+  // ピン留めを先頭に、それ以外はよく使う順（同数なら表示順のまま）
+  const byUsage = (a: Account, b: Account) => (accountUsage[b.id] ?? 0) - (accountUsage[a.id] ?? 0)
   const filteredAccounts = [
-    ...accounts.filter(a => a.type === type && pinnedIds.includes(a.id)),
-    ...accounts.filter(a => a.type === type && !pinnedIds.includes(a.id)),
+    ...accounts.filter(a => a.type === type && pinnedIds.includes(a.id)).sort(byUsage),
+    ...accounts.filter(a => a.type === type && !pinnedIds.includes(a.id)).sort(byUsage),
   ]
   // クレカ引き落としのような負債への振替も選べるよう資産・負債の両方を対象にする
-  const assetAccounts = accounts.filter(a => a.type === 'asset' || a.type === 'liability')
+  const assetAccounts = accounts.filter(a => a.type === 'asset' || a.type === 'liability').sort(byUsage)
 
   const handleSubmitOpeningEntry = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -297,6 +340,9 @@ function NewTransactionForm() {
       }
     }
 
+    if (type === 'expense' || type === 'income') {
+      localStorage.setItem(`last_payment_method_id_${type}`, paymentMethodId)
+    }
     notifyDataChanged()
     router.push(editId ? `/dashboard/transactions/${editId}${fromQuery}` : '/dashboard/transactions')
     setLoading(false)
@@ -351,7 +397,7 @@ function NewTransactionForm() {
           {/* 収支切り替え */}
           <div className="flex rounded-2xl p-1 border" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
             {(['expense', 'income', 'transfer'] as const).map(t => (
-              <button key={t} type="button" onClick={() => { setType(t); setAccountId(''); setToAccountId(''); setPaymentMethodId('') }}
+              <button key={t} type="button" onClick={() => { setType(t); setAccountId(''); setToAccountId(''); setPaymentMethodId(t === 'transfer' ? '' : defaultPaymentIds[t]) }}
                 className="flex-1 py-2.5 text-sm font-bold rounded-xl transition-colors"
                 style={{ backgroundColor: type === t ? 'var(--accent)' : 'transparent', color: type === t ? '#fff' : 'var(--text3)' }}>
                 {t === 'expense' ? '支出' : t === 'income' ? '収入' : '振替'}
