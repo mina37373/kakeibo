@@ -102,7 +102,7 @@ export default function AnalyticsPage() {
         if (!data) return
         const inc = data.filter((e: any) => e.accounts?.type === 'income' && e.credit_amount > 0)
           .reduce((s: number, e: any) => s + e.credit_amount, 0)
-        const exp = data.filter((e: any) => e.accounts?.type === 'expense' && e.debit_amount > 0)
+        const exp = data.filter((e: any) => e.accounts?.type === 'expense' && e.debit_amount !== 0)
           .reduce((s: number, e: any) => s + e.debit_amount, 0)
         setYearIncome(inc)
         setYearExpense(exp)
@@ -292,7 +292,7 @@ export default function AnalyticsPage() {
     })
 
     if (data) {
-      const expEntries = data.filter((e: any) => e.accounts?.type === 'expense' && e.debit_amount > 0)
+      const expEntries = data.filter((e: any) => e.accounts?.type === 'expense' && e.debit_amount !== 0)
       const incEntries = data.filter((e: any) => e.accounts?.type === 'income' && e.credit_amount > 0)
 
       const expTotals: Record<string, number> = {}
@@ -304,7 +304,7 @@ export default function AnalyticsPage() {
       })
 
       const prevExpTotals: Record<string, number> = {}
-      prevData?.filter((e: any) => e.accounts?.type === 'expense' && e.debit_amount > 0)
+      prevData?.filter((e: any) => e.accounts?.type === 'expense' && e.debit_amount !== 0)
         .forEach((e: any) => {
           const name = e.accounts?.name ?? '不明'
           prevExpTotals[name] = (prevExpTotals[name] ?? 0) + e.debit_amount

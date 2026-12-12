@@ -88,7 +88,7 @@ export default function DashboardPage() {
     if (data) {
       const map: Record<string, number> = {}
       for (const e of data as any[]) {
-        if (e.accounts?.type === 'expense' && e.debit_amount > 0) {
+        if (e.accounts?.type === 'expense' && e.debit_amount !== 0) {
           map[e.accounts.name] = (map[e.accounts.name] ?? 0) + e.debit_amount
         }
       }
@@ -169,7 +169,7 @@ export default function DashboardPage() {
       .gte('transactions.date', `${month}-01`)
       .lte('transactions.date', monthEndStr(month))
     if (data) {
-      const exp = data.filter((e: any) => e.accounts?.type === 'expense' && e.debit_amount > 0).reduce((s: number, e: any) => s + e.debit_amount, 0)
+      const exp = data.filter((e: any) => e.accounts?.type === 'expense' && e.debit_amount !== 0).reduce((s: number, e: any) => s + e.debit_amount, 0)
       const inc = data.filter((e: any) => e.accounts?.type === 'income' && e.credit_amount > 0).reduce((s: number, e: any) => s + e.credit_amount, 0)
       setMonthTotal(exp); setMonthIncome(inc)
     }

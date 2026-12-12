@@ -133,7 +133,7 @@ export function CalendarWidget({ defaultTab = 'withdrawal' }: { defaultTab?: 'wi
         itemsByDateTxn[date][bucketKey].amount += amount
       }
       if (type === 'income' && e.credit_amount > 0) { map[date].income += e.credit_amount; addItem(e.credit_amount, 'income') }
-      if (type === 'expense' && e.debit_amount > 0) { map[date].expense += e.debit_amount; addItem(e.debit_amount, 'expense') }
+      if (type === 'expense' && e.debit_amount !== 0) { map[date].expense += e.debit_amount; addItem(e.debit_amount, 'expense') }
     }
     for (const date of Object.keys(map)) {
       map[date].items = Object.values(itemsByDateTxn[date] ?? {})

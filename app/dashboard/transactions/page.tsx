@@ -93,7 +93,7 @@ export default function TransactionsPage() {
       const pm = txn.journal_entries.find(e => isPayment(e) && e.debit_amount > 0)
       return { amount: incs.reduce((s, e) => s + e.credit_amount, 0), type: 'income' as const, debitAccount: pm?.accounts?.name ?? '', creditAccount: namesLabel(incs) }
     }
-    const exps = txn.journal_entries.filter(e => e.accounts?.type === 'expense' && e.debit_amount > 0)
+    const exps = txn.journal_entries.filter(e => e.accounts?.type === 'expense' && e.debit_amount !== 0)
     if (exps.length > 0) {
       const pm = txn.journal_entries.find(e => isPayment(e) && e.credit_amount > 0)
       return { amount: exps.reduce((s, e) => s + e.debit_amount, 0), type: 'expense' as const, debitAccount: namesLabel(exps), creditAccount: pm?.accounts?.name ?? '' }
@@ -113,7 +113,7 @@ export default function TransactionsPage() {
     txns.forEach(txn => {
       const entries = type === 'income'
         ? txn.journal_entries.filter(e => e.accounts?.type === 'income' && e.credit_amount > 0)
-        : txn.journal_entries.filter(e => e.accounts?.type === 'expense' && e.debit_amount > 0)
+        : txn.journal_entries.filter(e => e.accounts?.type === 'expense' && e.debit_amount !== 0)
       entries.forEach(e => {
         const name = e.accounts?.name ?? ''
         const amt = type === 'income' ? e.credit_amount : e.debit_amount
@@ -178,7 +178,7 @@ export default function TransactionsPage() {
     const isPayment = (e: any) => e.accounts?.type === 'asset' || e.accounts?.type === 'liability'
     const rows: string[][] = [['日付', '内容', '種別', 'カテゴリ', '金額', 'メモ']]
     transactions.forEach((txn: any) => {
-      const expEntries = (txn.journal_entries ?? []).filter((e: any) => e.accounts?.type === 'expense' && e.debit_amount > 0)
+      const expEntries = (txn.journal_entries ?? []).filter((e: any) => e.accounts?.type === 'expense' && e.debit_amount !== 0)
       const incEntries = (txn.journal_entries ?? []).filter((e: any) => e.accounts?.type === 'income' && e.credit_amount > 0)
       expEntries.forEach((e: any) => rows.push([txn.date, txn.description ?? '', '支出', e.accounts?.name ?? '', e.debit_amount.toString(), e.memo || txn.memo || '']))
       incEntries.forEach((e: any) => rows.push([txn.date, txn.description ?? '', '収入', e.accounts?.name ?? '', e.credit_amount.toString(), e.memo || txn.memo || '']))

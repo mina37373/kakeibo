@@ -55,7 +55,7 @@ function TransactionDetailContent() {
     // 費用より先に収入の有無を判定する（収入の判定を後にすると控除だけの「支出」取引に誤分類される）
     const incEntries = entries.filter(e => e.accounts?.type === 'income' && e.credit_amount > 0)
     if (incEntries.length > 0) return { amount: incEntries.reduce((s, e) => s + e.credit_amount, 0), type: 'income' as const }
-    const expEntries = entries.filter(e => e.accounts?.type === 'expense' && e.debit_amount > 0)
+    const expEntries = entries.filter(e => e.accounts?.type === 'expense' && e.debit_amount !== 0)
     if (expEntries.length > 0) return { amount: expEntries.reduce((s, e) => s + e.debit_amount, 0), type: 'expense' as const }
     const dr = entries.find(e => e.debit_amount > 0)
     if (dr) return { amount: dr.debit_amount, type: 'transfer' as const }
@@ -85,7 +85,7 @@ function TransactionDetailContent() {
       <Header title="取引詳細" backPath={backPath} right={
         (() => {
           // レシート入力（税抜き/税込みが明示的に設定されている）かどうかで編集画面を振り分ける
-          const isReceipt = txn.journal_entries.some(e => e.accounts?.type === 'expense' && e.debit_amount > 0 && e.tax_included !== null && e.tax_included !== undefined)
+          const isReceipt = txn.journal_entries.some(e => e.accounts?.type === 'expense' && e.debit_amount !== 0 && e.tax_included !== null && e.tax_included !== undefined)
           const editPath = (isReceipt ? `/dashboard/new/receipt?edit=${txn.id}` : `/dashboard/new?edit=${txn.id}`) + fromQuery
           return (
             <button onClick={() => router.push(editPath)}
@@ -119,8 +119,8 @@ function TransactionDetailContent() {
               <div style={{ backgroundColor: 'var(--bg2)' }}>
                 {(() => {
                   // 借方：科目ごとにグループ化
-                  const debitEntries = txn.journal_entries.filter(e => e.debit_amount > 0)
-                  const creditEntries = txn.journal_entries.filter(e => e.credit_amount > 0)
+                  const debitEntries = txn.journal_entries.filter(e => e.debit_amount !== 0)
+                  const creditEntries = txn.journal_entries.filter(e => e.credit_amount !== 0)
 
                   // 科目名でグループ化
                   const debitGroups: { name: string; total: number; items: Entry[] }[] = []
