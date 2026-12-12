@@ -180,7 +180,7 @@ export default function BalanceSheetPage() {
         style={{ borderColor: 'var(--border)' }}>
         <span className="text-sm flex items-center gap-1.5" style={{ color: 'var(--text2)' }}>
           {a.name}
-          <span className="text-xs" style={{ color: 'var(--text3)' }}>{openId === a.id ? '▲' : '▼'}</span>
+          <span className="no-print text-xs" style={{ color: 'var(--text3)' }}>{openId === a.id ? '▲' : '▼'}</span>
         </span>
         <span className="text-sm font-medium" style={{ color: a.balance < 0 ? '#f87171' : a.type === 'liability' && a.balance > 0 ? '#f87171' : 'var(--text)' }}>
           {a.balance < 0 ? `-¥${Math.abs(a.balance).toLocaleString()}` : a.balance > 0 ? `¥${a.balance.toLocaleString()}` : '—'}
@@ -307,15 +307,16 @@ export default function BalanceSheetPage() {
         </div>
       } />
       <main className="max-w-lg md:max-w-4xl mx-auto p-4 flex flex-col gap-4">
+        <p className="print-only print-period">資産　基準日：{asOfDate}時点</p>
 
         {/* タブ：収支／資産（内部的には損益計算書／貸借対照表） */}
-        <div className="flex rounded-xl overflow-hidden border" style={{ borderColor: 'var(--border)' }}>
+        <div className="no-print flex rounded-xl overflow-hidden border" style={{ borderColor: 'var(--border)' }}>
           <button onClick={() => router.replace('/dashboard/pl')}
             className="flex-1 py-2 text-sm font-medium transition-colors" style={{ backgroundColor: 'var(--bg2)', color: 'var(--text3)' }}>収支</button>
           <button className="flex-1 py-2 text-sm font-medium" style={{ backgroundColor: 'var(--accent)', color: '#fff' }}>資産</button>
         </div>
 
-        <div className="rounded-2xl border p-4 flex gap-3" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
+        <div className="no-print rounded-2xl border p-4 flex gap-3" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
           <div className="flex-1">
             <label className="block text-xs mb-1" style={{ color: 'var(--text3)' }}>基準日（この日時点の残高）</label>
             <input type="date" value={asOfDate} onChange={e => setAsOfDate(e.target.value)}
@@ -328,7 +329,7 @@ export default function BalanceSheetPage() {
           <p className="text-center py-8" style={{ color: 'var(--text3)' }}>読み込み中...</p>
         ) : (
           <>
-            <div className="rounded-2xl border overflow-hidden grid md:grid-cols-2" style={{ borderColor: 'var(--border)' }}>
+            <div className="print-bs-grid rounded-2xl border overflow-hidden grid md:grid-cols-2" style={{ borderColor: 'var(--border)' }}>
               {/* 資産の部（左） */}
               <div className="flex flex-col">
                 <div className="px-4 py-3 border-b" style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)' }}>

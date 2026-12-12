@@ -203,16 +203,17 @@ export default function LedgerPage() {
         </div>
       } />
       <main className="max-w-lg md:max-w-5xl mx-auto p-4 flex flex-col gap-4">
+        <p className="print-only print-period">科目別の記録　{selectedAccount?.name}　対象期間：{startDate} 〜 {endDate}</p>
 
         {/* タブ：取引履歴／科目別の記録（内部的には仕訳帳／総勘定元帳） */}
-        <div className="flex rounded-xl overflow-hidden border" style={{ borderColor: 'var(--border)' }}>
+        <div className="no-print flex rounded-xl overflow-hidden border" style={{ borderColor: 'var(--border)' }}>
           <button onClick={() => router.replace('/dashboard/transactions')}
             className="flex-1 py-2 text-sm font-medium transition-colors" style={{ backgroundColor: 'var(--bg2)', color: 'var(--text3)' }}>取引履歴</button>
           <button className="flex-1 py-2 text-sm font-medium" style={{ backgroundColor: 'var(--accent)', color: '#fff' }}>科目別の記録</button>
         </div>
 
         {/* 日付範囲 */}
-        <div className="rounded-2xl border p-4 flex gap-3" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
+        <div className="no-print rounded-2xl border p-4 flex gap-3" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
           <div className="flex-1">
             <label className="block text-xs mb-1" style={{ color: 'var(--text3)' }}>開始日</label>
             <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)}
@@ -228,7 +229,7 @@ export default function LedgerPage() {
         </div>
 
         {/* 科目選択 */}
-        <div className="rounded-2xl border p-4" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
+        <div className="no-print rounded-2xl border p-4" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
           <label className="block text-xs mb-1.5" style={{ color: 'var(--text3)' }}>勘定科目</label>
           <select value={selectedId} onChange={e => setSelectedId(e.target.value)}
             className="w-full rounded-xl border px-3 py-2.5 text-sm outline-none"
@@ -249,7 +250,7 @@ export default function LedgerPage() {
         {loading ? (
           <p className="text-center py-8" style={{ color: 'var(--text3)' }}>読み込み中...</p>
         ) : (
-          <div className="md:hidden rounded-2xl border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
+          <div className="no-print md:hidden rounded-2xl border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
             <div className="px-4 py-3 border-b flex items-center justify-between"
               style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)' }}>
               <p className="text-xs font-bold" style={{ color: 'var(--accent)' }}>
@@ -337,7 +338,7 @@ export default function LedgerPage() {
 
         {/* 元帳テーブル：PC（伝票の総勘定元帳と同じ列構成） */}
         {loading ? null : (
-          <div className="hidden md:block rounded-2xl border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
+          <div className="print-table hidden md:block rounded-2xl border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
             {/* ヘッダー */}
             <div className="px-4 py-3 border-b flex items-center justify-between"
               style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)' }}>

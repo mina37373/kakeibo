@@ -153,7 +153,7 @@ export default function PLPage() {
         >
           <span className="text-sm flex items-center gap-1.5" style={{ color: 'var(--text2)' }}>
             {row.name}
-            <span className="text-xs" style={{ color: 'var(--text3)' }}>{openId === row.accountId ? '▲' : '▼'}</span>
+            <span className="no-print text-xs" style={{ color: 'var(--text3)' }}>{openId === row.accountId ? '▲' : '▼'}</span>
           </span>
           <span className="text-sm font-medium" style={{ color: 'var(--text)' }}>¥{row.amount.toLocaleString()}</span>
         </div>
@@ -233,15 +233,16 @@ export default function PLPage() {
         </div>
       } />
       <main className="max-w-lg mx-auto p-4 flex flex-col gap-4">
+        <p className="print-only print-period">収支　対象期間：{startDate} 〜 {endDate}</p>
 
         {/* タブ：収支／資産（内部的には損益計算書／貸借対照表） */}
-        <div className="flex rounded-xl overflow-hidden border" style={{ borderColor: 'var(--border)' }}>
+        <div className="no-print flex rounded-xl overflow-hidden border" style={{ borderColor: 'var(--border)' }}>
           <button className="flex-1 py-2 text-sm font-medium" style={{ backgroundColor: 'var(--accent)', color: '#fff' }}>収支</button>
           <button onClick={() => router.replace('/dashboard/balance-sheet')}
             className="flex-1 py-2 text-sm font-medium transition-colors" style={{ backgroundColor: 'var(--bg2)', color: 'var(--text3)' }}>資産</button>
         </div>
 
-        <div className="rounded-2xl border p-4 flex gap-3" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
+        <div className="no-print rounded-2xl border p-4 flex gap-3" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
           <div className="flex-1">
             <label className="block text-xs mb-1" style={{ color: 'var(--text3)' }}>開始日</label>
             <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)}
