@@ -27,6 +27,7 @@ export default function BalanceSheetPage() {
   const [detailLoading, setDetailLoading] = useState(false)
   const [expandedGroup, setExpandedGroup] = useState<string | null>(null)
   const [expandedTxn, setExpandedTxn] = useState<string | null>(null)
+  const [showZero, setShowZero] = useState(false)
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -173,8 +174,36 @@ export default function BalanceSheetPage() {
   const totalLiabilities = liabilities.reduce((s, a) => s + a.balance, 0)
   const netWorth = totalAssets - totalLiabilities
 
+  // 資産は見やすい順にグループ分けする（現金・預金 → 電子マネー・商品券 → 有価証券 → その他）
+  const normalizeName = (name: string) => name.replace(/[\s　]/g, '').toLowerCase()
+  const assetGroups: { label: string; names: string[]; keywords: string[] }[] = [
+    { label: '現金・預金', names: ['美奈現金', '凌也現金', '住友銀行', 'イオン銀行', '淡路信用金庫', '山口銀行'], keywords: ['現金', '銀行', '信用金庫', '預金'] },
+    { label: '電子マネー・商品券', names: ['美奈PayPay', '凌也PayPay', 'WAON', 'すもとペイ'], keywords: ['paypay', 'waon', 'ペイ', '商品券', 'ギフト券', '電子マネー', 'suica', 'icoca'] },
+    { label: '有価証券', names: ['sbi証券積立', 'sbi証券個別株', 'nisa枠投資信託'], keywords: ['証券', '投資信託', 'nisa', '株式', '積立'] },
+    { label: 'その他', names: [], keywords: [] },
+  ]
+  const groupIndexOf = (a: AccountBalance) => {
+    const n = normalizeName(a.name)
+    const exact = assetGroups.findIndex(g => g.names.some(name => normalizeName(name) === n))
+    if (exact >= 0) return exact
+    const byKeyword = assetGroups.findIndex(g => g.keywords.some(k => n.includes(k.toLowerCase())))
+    return byKeyword >= 0 ? byKeyword : assetGroups.length - 1
+  }
+  const orderInGroup = (a: AccountBalance) => {
+    const g = assetGroups[groupIndexOf(a)]
+    const idx = g.names.findIndex(name => normalizeName(name) === normalizeName(a.name))
+    return idx >= 0 ? idx : g.names.length
+  }
+  const groupedAssets = assetGroups.map((g, gi) => {
+    const list = assets
+      .filter(a => groupIndexOf(a) === gi)
+      .sort((a, b) => orderInGroup(a) - orderInGroup(b))
+    return { label: g.label, list, subtotal: list.reduce((sum, a) => sum + a.balance, 0) }
+  })
+  const visibleLiabilities = showZero ? liabilities : liabilities.filter(a => a.balance !== 0)
+
   const renderAccountRows = (list: AccountBalance[], type: 'asset' | 'liability') => list.map(a => (
-    <div key={a.id}>
+    <div key={a.id} className={a.balance === 0 ? 'no-print' : undefined}>
       <div onClick={() => toggleDetail(a.id, type)}
         className="flex justify-between items-center px-4 py-3 border-b cursor-pointer active:opacity-70"
         style={{ borderColor: 'var(--border)' }}>
@@ -288,7 +317,11 @@ export default function BalanceSheetPage() {
 
   const handleExportCSV = () => {
     const rows: (string | number)[][] = [['区分', '科目', '残高']]
-    assets.forEach(a => rows.push(['資産', a.name, a.balance]))
+    // CSVは画面と同じグループ順＋小計行。0円科目もデータ完全性のため保持する
+    groupedAssets.forEach(group => {
+      group.list.forEach(a => rows.push([`資産（${group.label}）`, a.name, a.balance]))
+      rows.push([`資産（${group.label}）`, `${group.label}小計`, group.subtotal])
+    })
     rows.push(['資産', '資産合計', totalAssets])
     liabilities.forEach(a => rows.push(['負債', a.name, a.balance]))
     rows.push(['負債', '負債合計', totalLiabilities])
@@ -325,6 +358,11 @@ export default function BalanceSheetPage() {
           </div>
         </div>
 
+        <label className="no-print flex items-center gap-2 text-xs px-1" style={{ color: 'var(--text3)' }}>
+          <input type="checkbox" checked={showZero} onChange={e => setShowZero(e.target.checked)} />
+          0円の科目も表示
+        </label>
+
         {loading ? (
           <p className="text-center py-8" style={{ color: 'var(--text3)' }}>読み込み中...</p>
         ) : (
@@ -337,7 +375,22 @@ export default function BalanceSheetPage() {
                 </div>
                 <div className="flex-1" style={{ backgroundColor: 'var(--bg2)' }}>
                   {assets.length === 0 ? <p className="text-sm text-center py-4" style={{ color: 'var(--text3)' }}>データなし</p>
-                    : renderAccountRows(assets, 'asset')}
+                    : groupedAssets.map(group => {
+                      const visible = showZero ? group.list : group.list.filter(a => a.balance !== 0)
+                      if (visible.length === 0) return null
+                      return (
+                        <div key={group.label} className={group.list.every(a => a.balance === 0) ? 'no-print' : undefined}>
+                          <div className="flex justify-between items-center px-4 py-2 border-b"
+                            style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg3)' }}>
+                            <span className="text-xs font-bold" style={{ color: 'var(--text2)' }}>{group.label}</span>
+                            <span className="text-xs font-bold" style={{ color: 'var(--text2)' }}>
+                              {group.subtotal < 0 ? `-¥${Math.abs(group.subtotal).toLocaleString()}` : `¥${group.subtotal.toLocaleString()}`}
+                            </span>
+                          </div>
+                          {renderAccountRows(visible, 'asset')}
+                        </div>
+                      )
+                    })}
                 </div>
                 <div className="flex justify-between items-center px-4 py-3 border-t"
                   style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg3)' }}>
@@ -353,7 +406,8 @@ export default function BalanceSheetPage() {
                 </div>
                 <div style={{ backgroundColor: 'var(--bg2)' }}>
                   {liabilities.length === 0 ? <p className="text-sm text-center py-4" style={{ color: 'var(--text3)' }}>データなし</p>
-                    : renderAccountRows(liabilities, 'liability')}
+                     : visibleLiabilities.length === 0 ? <p className="text-sm text-center py-4" style={{ color: 'var(--text3)' }}>残高のある負債なし</p>
+                    : renderAccountRows(visibleLiabilities, 'liability')}
                 </div>
                 <div className="flex justify-between items-center px-4 py-3 border-t border-b"
                   style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg3)' }}>
