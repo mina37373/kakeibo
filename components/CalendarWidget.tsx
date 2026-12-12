@@ -29,6 +29,15 @@ type DayEntry = {
 // ローカル日付の0時が前日にずれてしまう。ローカルの年月日をそのまま文字列化する
 const toDateStr = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
+// カレンダーの狭いセルでも読めるよう、1万円以上は「12.3万」のように省略する
+// （正確な金額は日をタップした詳細で確認できる）
+const formatCalendarAmount = (amount: number) => {
+  const abs = Math.abs(amount)
+  if (abs < 10000) return amount.toLocaleString()
+  const man = amount / 10000
+  return `${Number.isInteger(man) ? man : man.toFixed(1)}万`
+}
+
 export function CalendarWidget({ defaultTab = 'withdrawal' }: { defaultTab?: 'withdrawal' | 'balance' }) {
   const router = useRouter()
   const [tab, setTab] = useState<'withdrawal' | 'balance'>(defaultTab)
@@ -234,7 +243,7 @@ export function CalendarWidget({ defaultTab = 'withdrawal' }: { defaultTab?: 'wi
                   <button key={di} type="button"
                     onClick={() => day && setSelectedDay(isSelected ? null : day)}
                     disabled={!day}
-                    className="py-1 flex flex-col items-center gap-0.5 min-h-[60px] transition-colors"
+                    className="py-1.5 flex flex-col items-center gap-0.5 min-h-[64px] transition-colors"
                     style={{ backgroundColor: isSelected ? 'var(--accent)' : 'transparent', opacity: day ? 1 : 0 }}>
                     {day && (
                       <>
@@ -247,13 +256,13 @@ export function CalendarWidget({ defaultTab = 'withdrawal' }: { defaultTab?: 'wi
                         {entry && (
                           <div className="flex flex-col items-center leading-none gap-0.5 w-full px-0.5">
                             {entry.income > 0 && (
-                              <span className="text-[8px] font-medium truncate w-full text-center" style={{ color: isSelected ? '#fff' : 'var(--accent)' }}>
-                                +{entry.income.toLocaleString()}
+                              <span className="text-[10px] leading-tight font-semibold tabular-nums whitespace-nowrap w-full text-center" style={{ color: isSelected ? '#fff' : 'var(--accent)' }}>
+                                +{formatCalendarAmount(entry.income)}
                               </span>
                             )}
                             {entry.expense > 0 && (
-                              <span className="text-[8px] font-medium truncate w-full text-center" style={{ color: isSelected ? '#fca5a5' : '#f87171' }}>
-                                -{entry.expense.toLocaleString()}
+                              <span className="text-[10px] leading-tight font-semibold tabular-nums whitespace-nowrap w-full text-center" style={{ color: isSelected ? '#fca5a5' : '#f87171' }}>
+                                -{formatCalendarAmount(entry.expense)}
                               </span>
                             )}
                           </div>
@@ -279,6 +288,7 @@ export function CalendarWidget({ defaultTab = 'withdrawal' }: { defaultTab?: 'wi
         <div className="flex gap-4 px-1">
           <span className="text-xs font-medium" style={{ color: 'var(--accent)' }}>+収入</span>
           <span className="text-xs font-medium" style={{ color: '#f87171' }}>-支出</span>
+          <span className="text-xs" style={{ color: 'var(--text3)' }}>1万円以上は「万」表記</span>
         </div>
       )}
 

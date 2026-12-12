@@ -289,39 +289,23 @@ export default function DashboardPage() {
                 </p>
               </div>
             </div>
-            <button onClick={() => router.push('/dashboard/analytics')} className="shrink-0">
+            <button onClick={() => router.push('/dashboard/analytics')} className="shrink-0" aria-label="支出カテゴリの内訳を見る">
               {(() => {
-                const width = 190, height = 130, cx = 95, cy = 65, r = 34, stroke = 14
+                const width = 130, height = 130, cx = 65, cy = 65, r = 44, stroke = 18
                 const c = 2 * Math.PI * r
-                const labelR = r + stroke / 2 + 6
                 const palette = buildPalette(accentColor, Math.max(expenseBreakdown.length, 1))
-                const shortLabel = (n: string) => (n.length > 4 ? n.slice(0, 4) + '…' : n)
                 let cumulative = 0
                 return (
-                  <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} style={{ overflow: 'visible' }}>
+                  <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
                     <circle cx={cx} cy={cy} r={r} fill="none" stroke="var(--bg3)" strokeWidth={stroke} />
                     {monthTotal > 0 && expenseBreakdown.map((slice, i) => {
-                      const segLen = (slice.amount / monthTotal) * c
+                      const segLen = Math.max(0, (slice.amount / monthTotal) * c)
                       const startLen = cumulative
                       cumulative += segLen
-                      const share = slice.amount / monthTotal
-                      const midDeg = -90 + ((startLen + segLen / 2) / c) * 360
-                      const rad = (midDeg * Math.PI) / 180
-                      const cosV = Math.cos(rad), sinV = Math.sin(rad)
-                      const showLabel = i < 3 && share >= 0.06
-                      const anchor = cosV > 0.25 ? 'start' : cosV < -0.25 ? 'end' : 'middle'
                       return (
-                        <g key={slice.name}>
-                          <circle cx={cx} cy={cy} r={r} fill="none" stroke={palette[i]} strokeWidth={stroke}
-                            strokeDasharray={`${segLen} ${c - segLen}`} strokeDashoffset={-startLen}
-                            transform={`rotate(-90 ${cx} ${cy})`} />
-                          {showLabel && (
-                            <text x={cx + labelR * cosV} y={cy + labelR * sinV} textAnchor={anchor}
-                              dominantBaseline="middle" fontSize="9.5" fontWeight={600} fill="var(--text2)">
-                              {shortLabel(slice.name)}
-                            </text>
-                          )}
-                        </g>
+                        <circle key={slice.name} cx={cx} cy={cy} r={r} fill="none" stroke={palette[i]} strokeWidth={stroke}
+                          strokeDasharray={`${segLen} ${c - segLen}`} strokeDashoffset={-startLen}
+                          transform={`rotate(-90 ${cx} ${cy})`} />
                       )
                     })}
                   </svg>
@@ -329,6 +313,21 @@ export default function DashboardPage() {
               })()}
             </button>
           </div>
+          {monthTotal > 0 && expenseBreakdown.length > 0 && (
+            <ul className="mt-4 pt-3 border-t grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5" style={{ borderColor: 'var(--border)' }}>
+              {expenseBreakdown.map((slice, i) => {
+                const palette = buildPalette(accentColor, Math.max(expenseBreakdown.length, 1))
+                return (
+                  <li key={slice.name} className="flex items-center gap-2 text-xs min-w-0">
+                    <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: palette[i] }} />
+                    <span className="flex-1 min-w-0 break-words" style={{ color: 'var(--text2)' }}>{slice.name}</span>
+                    <span className="shrink-0 font-semibold tabular-nums" style={{ color: 'var(--text)' }}>¥{slice.amount.toLocaleString()}</span>
+                    <span className="shrink-0 w-10 text-right tabular-nums" style={{ color: 'var(--text3)' }}>{(slice.amount / monthTotal * 100).toFixed(1)}%</span>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
         </div>
 
         {/* カレンダー */}
