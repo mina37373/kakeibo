@@ -42,8 +42,138 @@ input[type="date"] {
   }
 }
 
+/* 印刷時だけ表示する要素（対象期間などの帳票ヘッダー） */
+.print-only { display: none; }
+
+@page {
+  size: A4 portrait;
+  margin: 14mm 12mm 16mm;
+  @bottom-center {
+    content: counter(page) " / " counter(pages);
+    font-size: 9pt;
+    color: #555;
+  }
+}
+
 @media print {
+  /* テーマ色を帳票用の白黒基調に上書きする（テーマ適用スクリプトの
+     インライン変数より優先させるため !important が必要） */
+  html {
+    --bg: #ffffff !important;
+    --bg2: #ffffff !important;
+    --bg3: #f3f4f6 !important;
+    --border: #9ca3af !important;
+    --text: #111111 !important;
+    --text2: #1f2937 !important;
+    --text3: #4b5563 !important;
+    --accent: #111111 !important;
+  }
+
   .no-print { display: none !important; }
-  body { background: white !important; color: black !important; }
-  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .print-only { display: block !important; }
+
+  /* 操作用UIは印刷しない（タブ・フィルター・検索・ボタン類） */
+  button, input, select, textarea, nav, aside { display: none !important; }
+
+  html, body {
+    background: #ffffff !important;
+    color: #111111 !important;
+    font-size: 10.5pt;
+    line-height: 1.45;
+  }
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
+  /* サイドバー分の左余白と下部ナビ分の余白を消し、用紙幅いっぱいに使う */
+  .md\:pl-60 { padding-left: 0 !important; padding-bottom: 0 !important; }
+  main {
+    max-width: none !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  /* 見出しは帳票のタイトルらしく */
+  header {
+    position: static !important;
+    background: #ffffff !important;
+    border-bottom: 2px solid #111111 !important;
+    padding: 0 0 6pt !important;
+    margin-bottom: 8pt;
+  }
+  header h1 {
+    font-size: 16pt !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.08em;
+    color: #111111 !important;
+  }
+  .print-period {
+    font-size: 10pt;
+    color: #1f2937;
+    margin: 0 0 8pt;
+  }
+
+  /* カードの丸み・影を落として罫線の枠にする。
+     overflow-hidden のままだと複数ページにまたがる表が切れるため解除する */
+  .rounded-2xl, .rounded-xl, .rounded-lg, .rounded-full { border-radius: 0 !important; }
+  .overflow-hidden, .overflow-x-auto, .overflow-y-auto { overflow: visible !important; }
+  .border, .border-t, .border-b, .border-l, .border-r {
+    border-color: #9ca3af !important;
+  }
+
+  /* スマホ幅でもカード表示ではなく表を印刷する */
+  .print-table { display: block !important; }
+
+  /* 資産画面は印刷時も資産／負債の2列で出す */
+  .print-bs-grid {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+  }
+  .print-bs-grid > div + div {
+    border-top: none !important;
+    border-left: 0.5pt solid #6b7280 !important;
+  }
+
+  table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    table-layout: fixed;
+    font-size: 9.5pt;
+    font-variant-numeric: tabular-nums;
+  }
+  thead { display: table-header-group; }
+  tfoot { display: table-footer-group; }
+  tr { break-inside: avoid; page-break-inside: avoid; }
+  th, td {
+    border: 0.5pt solid #6b7280 !important;
+    padding: 3.5pt 5pt !important;
+    vertical-align: top;
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    word-break: break-word;
+    color: #111111 !important;
+    background: #ffffff !important;
+  }
+  th {
+    background: #e5e7eb !important;
+    font-weight: 700 !important;
+    text-align: center !important;
+    font-size: 9.5pt !important;
+  }
+  td.text-right, .tabular-nums {
+    text-align: right !important;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* 収支・資産の行（div形式）も帳票らしく詰める */
+  main .flex.justify-between {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  main p, main span { color: #111111 !important; }
 }

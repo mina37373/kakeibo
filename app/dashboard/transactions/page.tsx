@@ -205,16 +205,17 @@ export default function TransactionsPage() {
         </div>
       } />
       <main className="max-w-lg md:max-w-5xl mx-auto px-4 py-4 pb-24 flex flex-col gap-4">
+        <p className="print-only print-period">対象期間：{startDate} 〜 {endDate}</p>
 
         {/* タブ：取引履歴／科目別の記録（内部的には仕訳帳／総勘定元帳） */}
-        <div className="flex rounded-xl overflow-hidden border" style={{ borderColor: 'var(--border)' }}>
+        <div className="no-print flex rounded-xl overflow-hidden border" style={{ borderColor: 'var(--border)' }}>
           <button className="flex-1 py-2 text-sm font-medium" style={{ backgroundColor: 'var(--accent)', color: '#fff' }}>取引履歴</button>
           <button onClick={() => router.replace('/dashboard/ledger')}
             className="flex-1 py-2 text-sm font-medium transition-colors" style={{ backgroundColor: 'var(--bg2)', color: 'var(--text3)' }}>科目別の記録</button>
         </div>
 
         {/* 期間選択 */}
-        <div className="rounded-2xl border p-4 flex gap-3" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
+        <div className="no-print rounded-2xl border p-4 flex gap-3" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
           <div className="flex-1">
             <label className="block text-xs mb-1" style={{ color: 'var(--text3)' }}>開始日</label>
             <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)}
@@ -230,7 +231,7 @@ export default function TransactionsPage() {
         </div>
 
         {/* 検索バー */}
-        <div className="flex items-center gap-2 rounded-2xl border px-3 py-2.5"
+        <div className="no-print flex items-center gap-2 rounded-2xl border px-3 py-2.5"
           style={{ backgroundColor: 'var(--bg2)', borderColor: query ? 'var(--accent)' : 'var(--border)' }}>
           <Search size={15} style={{ color: 'var(--text3)' }} />
           <input
@@ -248,7 +249,7 @@ export default function TransactionsPage() {
         </div>
 
         {/* フィルターチップ */}
-        <div className="flex gap-2">
+        <div className="no-print flex gap-2">
           {([['all', '全部'], ['expense', '支出'], ['income', '収入'], ['transfer', '振替']] as const).map(([v, label]) => (
             <button key={v} onClick={() => setTypeFilter(v)}
               className="px-3 py-1.5 rounded-full text-xs font-medium border transition-colors"
@@ -276,7 +277,7 @@ export default function TransactionsPage() {
         ) : (
           <>
             {/* スマホ: カード表示 */}
-            <div className="md:hidden flex flex-col gap-6">
+            <div className="no-print md:hidden flex flex-col gap-6">
               {(() => {
                 const byDate: Record<string, FlatGroup[]> = {}
                 const dateOrder: string[] = []
@@ -352,7 +353,7 @@ export default function TransactionsPage() {
             </div>
 
             {/* PC: 仕訳帳テーブル表示 */}
-            <div className="hidden md:block rounded-2xl border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
+            <div className="print-table hidden md:block rounded-2xl border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
               <table className="w-full border-collapse" style={{ tableLayout: 'fixed' }}>
                 <colgroup>
                   <col style={{ width: '9%' }} />
