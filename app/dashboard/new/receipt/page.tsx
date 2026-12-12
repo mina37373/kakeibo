@@ -110,7 +110,7 @@ function ReceiptInputContent() {
         const pm = (pms ?? []).find((p: any) => p.account_id === assetEntry.account_id)
         if (pm) setPaymentMethodId(pm.id)
       }
-      const controlEntries = data.journal_entries.filter((e: any) => e.accounts?.type === 'expense' && e.debit_amount > 0)
+      const controlEntries = data.journal_entries.filter((e: any) => e.accounts?.type === 'expense' && e.debit_amount !== 0)
       setLines(controlEntries.length > 0
         ? controlEntries.map((e: any, i: number) => ({ id: i + 1, accountId: e.account_id, amount: String(e.debit_amount), taxRate: 0 as TaxRate, taxIncluded: true, memo: e.memo ?? '' }))
         : [{ id: 1, accountId: '', amount: '', taxRate: 0, taxIncluded: true, memo: '' }])
@@ -118,7 +118,7 @@ function ReceiptInputContent() {
     }
     setMode('expense')
 
-    const expEntries = data.journal_entries.filter((e: any) => e.accounts?.type === 'expense' && (e.debit_amount > 0 || e.credit_amount > 0))
+    const expEntries = data.journal_entries.filter((e: any) => e.accounts?.type === 'expense' && (e.debit_amount !== 0 || e.credit_amount !== 0))
     // クレカ払い（負債科目）の場合もあるので資産・負債の両方を対象にする
     const pmEntry = data.journal_entries.find((e: any) => (e.accounts?.type === 'asset' || e.accounts?.type === 'liability') && (e.credit_amount > 0 || e.debit_amount > 0))
     if (pmEntry) {

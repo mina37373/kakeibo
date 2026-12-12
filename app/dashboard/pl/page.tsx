@@ -77,7 +77,7 @@ export default function PLPage() {
           incMap[accountId].amount += e.credit_amount
           incTotal += e.credit_amount
         }
-        if (type === 'expense' && e.debit_amount > 0) {
+        if (type === 'expense' && e.debit_amount !== 0) {
           if (!expMap[accountId]) expMap[accountId] = { name, amount: 0, accountId }
           expMap[accountId].amount += e.debit_amount
           expTotal += e.debit_amount
