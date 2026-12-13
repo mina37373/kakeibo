@@ -838,7 +838,7 @@ export default function SettingsPage() {
         {/* テーマ */}
         {tab === 'theme' && (
           <div className="flex flex-col gap-6">
-            {['ライト', 'くすみ', 'パステル', '原色', 'ビビッド', 'ダーク', 'フルカラー'].map(category => (
+            {[...new Set(THEMES.map(t => t.category))].map(category => (
               <div key={category}>
                 <p className="text-xs font-semibold mb-2 px-1" style={{ color: 'var(--text2)' }}>{category}</p>
                 <div className="grid grid-cols-2 gap-2">
