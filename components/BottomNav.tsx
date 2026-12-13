@@ -53,7 +53,7 @@ export function BottomNav() {
               <button
                 key={tab.path}
                 onClick={() => isInput ? setShowInputMenu(true) : router.push(tab.path)}
-                className="flex-1 flex flex-col items-center justify-center gap-0.5 py-2"
+                className="flex-1 flex flex-col items-center justify-center gap-0.5 min-h-[64px] py-2.5 active:opacity-70"
               >
                 <span
                   className="flex items-center justify-center rounded-full transition-colors"
@@ -67,7 +67,7 @@ export function BottomNav() {
                   <Icon size={isInput ? 19 : 16} strokeWidth={2} />
                 </span>
                 <span
-                  className="text-[10px] font-medium"
+                  className="text-[11px] font-medium"
                   style={{ color: active ? 'var(--accent)' : 'var(--text3)' }}
                 >
                   {tab.label}
@@ -102,7 +102,7 @@ export function BottomNav() {
                   <button
                     key={item.path}
                     onClick={() => { setShowInputMenu(false); router.push(item.path) }}
-                    className="w-full px-4 py-3.5 flex items-center gap-3 active:opacity-70 transition-opacity"
+                    className="w-full px-4 py-4 min-h-[56px] flex items-center gap-3 active:opacity-70 transition-opacity"
                     style={{ borderTop: i > 0 ? '1px solid var(--border)' : 'none' }}
                   >
                     <span

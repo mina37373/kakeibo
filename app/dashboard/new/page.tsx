@@ -377,11 +377,13 @@ function NewTransactionForm() {
               </div>
             </div>
             {error && <p className="text-sm text-center" style={{ color: '#f87171' }}>{error}</p>}
-            <button type="submit" disabled={loading}
-              className="w-full text-white rounded-2xl py-4 text-sm font-bold disabled:opacity-50"
-              style={{ backgroundColor: 'var(--accent)' }}>
-              {loading ? '保存中...' : '変更を保存'}
-            </button>
+            <div className="sticky-save-bar">
+              <button type="submit" disabled={loading}
+                className="w-full text-white rounded-2xl py-4 text-sm font-bold disabled:opacity-50 active:scale-[0.99] transition"
+                style={{ backgroundColor: 'var(--accent)' }}>
+                {loading ? '保存中...' : '変更を保存'}
+              </button>
+            </div>
           </form>
         </main>
       </Page>
@@ -398,7 +400,7 @@ function NewTransactionForm() {
           <div className="flex rounded-2xl p-1 border" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
             {(['expense', 'income', 'transfer'] as const).map(t => (
               <button key={t} type="button" onClick={() => { setType(t); setAccountId(''); setToAccountId(''); setPaymentMethodId(t === 'transfer' ? '' : defaultPaymentIds[t]) }}
-                className="flex-1 py-2.5 text-sm font-bold rounded-xl transition-colors"
+                className="flex-1 min-h-[48px] py-3 text-sm font-bold rounded-xl transition-colors"
                 style={{ backgroundColor: type === t ? 'var(--accent)' : 'transparent', color: type === t ? '#fff' : 'var(--text3)' }}>
                 {t === 'expense' ? '支出' : t === 'income' ? '収入' : '振替'}
               </button>
@@ -438,7 +440,7 @@ function NewTransactionForm() {
                   {suggestions.map(s => (
                     <button key={s} type="button"
                       onMouseDown={() => { setDescription(s); setSuggestions([]); setShowSuggestions(false); suggestCategory(s) }}
-                      className="w-full text-left px-4 py-2.5 text-sm border-b last:border-b-0 active:opacity-70"
+                      className="w-full text-left px-4 min-h-[48px] py-3 text-sm border-b last:border-b-0 active:opacity-70"
                       style={{ color: 'var(--text)', borderColor: 'var(--border)' }}>
                       {s}
                     </button>
@@ -465,7 +467,7 @@ function NewTransactionForm() {
                 <div className="grid grid-cols-2 gap-2">
                   {assetAccounts.map(acc => (
                     <button key={acc.id} type="button" onClick={() => setAccountId(acc.id)}
-                      className="py-2 px-3 rounded-xl text-xs font-medium border transition-colors"
+                      className="min-h-[44px] py-2.5 px-3.5 rounded-xl text-[13px] font-medium border transition-colors"
                       style={{
                         backgroundColor: accountId === acc.id ? 'var(--accent)' : 'var(--bg3)',
                         borderColor: accountId === acc.id ? 'var(--accent)' : 'var(--border)',
@@ -481,7 +483,7 @@ function NewTransactionForm() {
                 <div className="grid grid-cols-2 gap-2">
                   {assetAccounts.map(acc => (
                     <button key={acc.id} type="button" onClick={() => setToAccountId(acc.id)}
-                      className="py-2 px-3 rounded-xl text-xs font-medium border transition-colors"
+                      className="min-h-[44px] py-2.5 px-3.5 rounded-xl text-[13px] font-medium border transition-colors"
                       style={{
                         backgroundColor: toAccountId === acc.id ? 'var(--accent)' : 'var(--bg3)',
                         borderColor: toAccountId === acc.id ? 'var(--accent)' : 'var(--border)',
@@ -510,7 +512,7 @@ function NewTransactionForm() {
                   <div className="grid grid-cols-3 gap-2">
                     {filteredAccounts.map(acc => (
                       <button key={acc.id} type="button" onClick={() => setAccountId(acc.id)}
-                        className="py-2 px-3 rounded-xl text-xs font-medium border transition-colors"
+                        className="min-h-[44px] py-2.5 px-3.5 rounded-xl text-[13px] font-medium border transition-colors"
                         style={{
                           backgroundColor: accountId === acc.id ? 'var(--accent)' : 'var(--bg3)',
                           borderColor: accountId === acc.id ? 'var(--accent)' : pinnedIds.includes(acc.id) ? 'var(--text2)' : 'var(--border)',
@@ -529,7 +531,7 @@ function NewTransactionForm() {
                   <div className="grid grid-cols-2 gap-2">
                     {paymentMethods.filter(pm => type === 'income' ? pm.kind !== 'credit_card' : true).map(pm => (
                       <button key={pm.id} type="button" onClick={() => setPaymentMethodId(pm.id)}
-                        className="py-2 px-3 rounded-xl text-xs font-medium border transition-colors"
+                        className="min-h-[44px] py-2.5 px-3.5 rounded-xl text-[13px] font-medium border transition-colors"
                         style={{
                           backgroundColor: paymentMethodId === pm.id ? 'var(--accent)' : 'var(--bg3)',
                           borderColor: paymentMethodId === pm.id ? 'var(--accent)' : 'var(--border)',
@@ -585,11 +587,13 @@ function NewTransactionForm() {
 
           {error && <p className="text-sm text-center" style={{ color: '#f87171' }}>{error}</p>}
 
-          <button type="submit" disabled={loading}
-            className="w-full text-white rounded-2xl py-4 text-sm font-bold disabled:opacity-50"
-            style={{ backgroundColor: 'var(--accent)' }}>
-            {loading ? '保存中...' : editId ? '変更を保存' : '登録する'}
-          </button>
+          <div className="sticky-save-bar">
+            <button type="submit" disabled={loading}
+              className="w-full text-white rounded-2xl py-4 text-sm font-bold disabled:opacity-50 active:scale-[0.99] transition"
+              style={{ backgroundColor: 'var(--accent)' }}>
+              {loading ? '保存中...' : editId ? '変更を保存' : '登録する'}
+            </button>
+          </div>
         </form>
       </main>
     </Page>

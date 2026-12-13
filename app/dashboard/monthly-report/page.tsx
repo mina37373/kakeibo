@@ -191,7 +191,7 @@ export default function MonthlyReportPage() {
         <p className="print-only print-period">{title}分（月末時点の資産・負債を含む）</p>
 
         {loading ? (
-          <p className="text-sm text-center py-10" style={{ color: 'var(--text3)' }}>読み込み中…</p>
+          <p className="text-sm text-center py-10" style={{ color: 'var(--text2)' }} role="status">読み込み中…</p>
         ) : (
           <>
             <section className="rounded-2xl border p-4" style={cardStyle}>

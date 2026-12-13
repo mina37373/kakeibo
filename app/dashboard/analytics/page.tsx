@@ -373,7 +373,7 @@ export default function AnalyticsPage() {
                     ))}
                   </div>
                   <p className="text-xs whitespace-nowrap" style={{ color: 'var(--text3)' }}>{m.month}</p>
-                  <p className="text-[10px] font-medium whitespace-nowrap tracking-tight" style={{ color: 'var(--text)' }}>¥{total.toLocaleString()}</p>
+                  <p className="text-[11px] font-semibold whitespace-nowrap tracking-tight tabular-nums" style={{ color: 'var(--text)' }}>¥{total.toLocaleString()}</p>
                 </div>
               )
             })}
@@ -679,7 +679,7 @@ export default function AnalyticsPage() {
         </div>
 
         {loading ? (
-          <p className="text-center py-8" style={{ color: 'var(--text3)' }}>読み込み中...</p>
+          <p className="text-sm text-center py-10" style={{ color: 'var(--text2)' }} role="status">読み込み中…</p>
         ) : viewSection === 'breakdown' && isBalanceTab ? (
           (() => {
             const stack = stackByTab[tab]
@@ -720,7 +720,7 @@ export default function AnalyticsPage() {
               </div>
             </div>
             {categoryTotals.length === 0 ? (
-              <p className="text-center py-4" style={{ color: 'var(--text3)' }}>この月のデータはありません</p>
+              <p className="text-sm text-center py-8" style={{ color: 'var(--text2)' }}>この月のデータはありません</p>
             ) : viewMode === 'ranked' ? (
               <>
                 <div className="flex justify-center mb-4">{renderPieChart(categoryTotals, groupLabelFor)}</div>
@@ -804,7 +804,7 @@ export default function AnalyticsPage() {
                 {renderStackedBar(stackByTab[tab])}
               </>
             ) : trendLoading ? (
-              <p className="text-sm text-center py-8" style={{ color: 'var(--text3)' }}>読み込み中...</p>
+              <p className="text-sm text-center py-10" style={{ color: 'var(--text2)' }} role="status">読み込み中…</p>
             ) : trendCategoryIds.length === 1 ? (
               renderSingleCategoryBar(trendCategoryIds[0])
             ) : (

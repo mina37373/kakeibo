@@ -24,11 +24,11 @@ export function Header({ title, backPath, onBack, right }: { title: string; back
   }
   return (
     <header
-      className="px-5 py-4 flex items-center gap-3 border-b sticky top-0 z-10"
+      className="px-4 py-2.5 flex items-center gap-2 border-b sticky top-0 z-10"
       style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
     >
       {(backPath || onBack) && (
-        <button onClick={handleBack} style={{ color: 'var(--text2)' }} className="text-xl">←</button>
+        <button onClick={handleBack} aria-label="戻る" style={{ color: 'var(--text2)' }} className="text-xl w-11 h-11 shrink-0 flex items-center justify-center rounded-xl active:opacity-60">←</button>
       )}
       <h1 className="font-bold flex-1 min-w-0 truncate" style={{ color: 'var(--text)' }}>{title}</h1>
       {right && <div className="shrink-0">{right}</div>}
@@ -59,14 +59,14 @@ export function Btn({
   className?: string
 }) {
   const bg = variant === 'primary' ? 'var(--accent)' : variant === 'danger' ? '#ef4444' : variant === 'success' ? '#22c55e' : 'var(--bg3)'
-  const py = size === 'sm' ? 'py-1.5 px-3 text-xs' : size === 'lg' ? 'py-4 px-6 text-sm' : 'py-2.5 px-4 text-sm'
+  const py = size === 'sm' ? 'min-h-[44px] px-3.5 text-[13px]' : size === 'lg' ? 'min-h-[56px] px-6 text-sm' : 'min-h-[48px] px-4 text-sm'
   return (
     <button
       type={type}
       onClick={onClick}
       disabled={disabled}
-      className={`rounded-xl font-medium transition-opacity disabled:opacity-50 ${py} ${className}`}
-      style={{ backgroundColor: bg, color: '#fff' }}
+      className={`rounded-xl font-medium transition active:scale-[0.98] disabled:opacity-50 ${py} ${className}`}
+      style={{ backgroundColor: bg, color: variant === 'ghost' ? 'var(--text)' : '#fff' }}
     >
       {children}
     </button>
@@ -91,14 +91,14 @@ export function Input({
   }
   return (
     <div>
-      {label && <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text2)' }}>{label}</label>}
+      {label && <label className="block text-[13px] font-medium mb-1.5" style={{ color: 'var(--text2)' }}>{label}</label>}
       {rows ? (
         <textarea
           value={value}
           onChange={e => onChange(e.target.value)}
           placeholder={placeholder}
           rows={rows}
-          className="w-full rounded-xl border px-4 py-3 text-sm outline-none placeholder:opacity-40"
+          className="w-full rounded-xl border px-4 py-3 min-h-[48px] text-sm outline-none placeholder:opacity-55"
           style={style}
         />
       ) : (
@@ -108,7 +108,7 @@ export function Input({
           onChange={e => onChange(e.target.value)}
           placeholder={placeholder}
           required={required}
-          className="w-full rounded-xl border px-4 py-3 text-sm outline-none placeholder:opacity-40"
+          className="w-full rounded-xl border px-4 py-3 min-h-[48px] text-sm outline-none placeholder:opacity-55"
           style={style}
         />
       )}
@@ -126,11 +126,11 @@ export function Select({
 }) {
   return (
     <div>
-      {label && <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text2)' }}>{label}</label>}
+      {label && <label className="block text-[13px] font-medium mb-1.5" style={{ color: 'var(--text2)' }}>{label}</label>}
       <select
         value={value}
         onChange={e => onChange(e.target.value)}
-        className="w-full rounded-xl border px-3 py-2.5 text-sm outline-none"
+        className="w-full rounded-xl border px-3 py-3 min-h-[48px] text-sm outline-none"
         style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: 'var(--text)' }}
       >
         {children}

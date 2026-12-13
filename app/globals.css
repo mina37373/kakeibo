@@ -7,7 +7,7 @@
   --border: #e2e8f0;
   --text: #0f172a;
   --text2: #475569;
-  --text3: #64748b;
+  --text3: #4b5d73;
   --accent: #3b82f6;
 }
 
@@ -19,10 +19,44 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* カード類（rounded-2xl + border の組み合わせ）に共通でうっすら影をつけて、
-   枠線だけの平坦な見た目より少し立体感を出す */
+/* カード類に共通の影・角丸のルール（主要画面で見た目をそろえる） */
 .rounded-2xl.border {
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 4px 10px rgba(0, 0, 0, 0.045);
+  box-shadow: 0 1px 2px rgba(60, 80, 60, 0.04), 0 6px 16px rgba(60, 80, 60, 0.05);
+}
+.rounded-xl.border {
+  box-shadow: 0 1px 2px rgba(60, 80, 60, 0.035);
+}
+
+/* UI改善: タップ領域・フォーカス・読みやすさ（画面表示のみ。印刷は下の@media printで上書き） */
+@media screen {
+  button, [role="button"] {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+  button:focus-visible, a:focus-visible, input:focus-visible,
+  select:focus-visible, textarea:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  input, select { min-height: 48px; }
+  /* 数字は桁がそろう表示に（金額の正確な数字を読みやすく） */
+  .tabular-nums, td, th { font-variant-numeric: tabular-nums; }
+  /* 入力画面の保存・登録ボタン置き場: 下部ナビの上に貼り付く */
+  .sticky-save-bar {
+    position: sticky;
+    bottom: calc(72px + env(safe-area-inset-bottom));
+    z-index: 15;
+    margin: 16px -4px 0;
+    padding: 10px 4px 2px;
+    background: linear-gradient(to top, var(--bg) 78%, transparent);
+  }
+  @media (min-width: 768px) {
+    .sticky-save-bar { bottom: 16px; }
+  }
+  .sticky-save-bar > button { min-height: 56px; box-shadow: 0 8px 20px rgba(60, 80, 60, 0.18); }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+  }
 }
 
 input[type="date"] {
