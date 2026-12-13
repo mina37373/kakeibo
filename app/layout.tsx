@@ -19,10 +19,10 @@ const themeInitScript = `(function(){
   try {
     var id = localStorage.getItem('kakeibo-theme') || 'light';
     var map = ${JSON.stringify(THEME_VARS_MAP)};
-    var vars = map[id] || map['light'];
+    var root = document.documentElement;
+    root.setAttribute('data-theme', id);
+    var vars = map && (map[id] || map['light']);
     if (vars) {
-      var root = document.documentElement;
-      root.setAttribute('data-theme', map[id] ? id : 'light');
       Object.keys(vars).forEach(function(k){ root.style.setProperty(k, vars[k]); });
     }
   } catch(e) {}
