@@ -12,45 +12,45 @@ export const THEMES: { id: string; label: string; preview: string; category: str
   },
   {
     id: 'light-warm', label: 'ウォーム', preview: '#faf8f5', category: 'ライト',
-    vars: { '--bg': '#faf8f5', '--bg2': '#ffffff', '--bg3': '#f5f0e8', '--border': '#ebe4d8', '--text': '#2c1810', '--text2': '#7c6658', '--text3': '#b0968a', '--accent': '#c2622d' },
+    vars: { '--bg': '#faf8f5', '--bg2': '#ffffff', '--bg3': '#f5f0e8', '--border': '#ebe4d8', '--text': '#2c1810', '--text2': '#7c6658', '--text3': '#8a6f60', '--accent': '#c2622d' },
   },
   {
     id: 'light-stone', label: 'ストーン', preview: '#f8f8f6', category: 'ライト',
-    vars: { '--bg': '#f8f8f6', '--bg2': '#ffffff', '--bg3': '#f0efe9', '--border': '#e4e2d8', '--text': '#1c1c18', '--text2': '#6b6b5c', '--text3': '#a0a090', '--accent': '#6b6b5c' },
+    vars: { '--bg': '#f8f8f6', '--bg2': '#ffffff', '--bg3': '#f0efe9', '--border': '#e4e2d8', '--text': '#1c1c18', '--text2': '#6b6b5c', '--text3': '#6f6f60', '--accent': '#6b6b5c' },
   },
   // --- くすみカラー系（淡い） ---
   {
     id: 'muted-sage', label: 'セージ', preview: '#e8ede6', category: 'くすみ',
-    vars: { '--bg': '#edf2eb', '--bg2': '#ffffff', '--bg3': '#dfe8dc', '--border': '#c8d8c4', '--text': '#2a3828', '--text2': '#5a7856', '--text3': '#8aaa86', '--accent': '#5a7856' },
+    vars: { '--bg': '#edf2eb', '--bg2': '#ffffff', '--bg3': '#dfe8dc', '--border': '#c8d8c4', '--text': '#2a3828', '--text2': '#5a7856', '--text3': '#5d7d58', '--accent': '#5a7856' },
   },
   {
     id: 'muted-mauve', label: 'モーブ', preview: '#ede8f0', category: 'くすみ',
-    vars: { '--bg': '#f0ecf5', '--bg2': '#ffffff', '--bg3': '#e6e0ee', '--border': '#d0c8dc', '--text': '#2a2230', '--text2': '#6a5878', '--text3': '#9a88a8', '--accent': '#7a5fa0' },
+    vars: { '--bg': '#f0ecf5', '--bg2': '#ffffff', '--bg3': '#e6e0ee', '--border': '#d0c8dc', '--text': '#2a2230', '--text2': '#6a5878', '--text3': '#716184', '--accent': '#7a5fa0' },
   },
   {
     id: 'muted-dusty-rose', label: 'ダスティローズ', preview: '#f0e6ea', category: 'くすみ',
-    vars: { '--bg': '#f5edf0', '--bg2': '#ffffff', '--bg3': '#ecdde3', '--border': '#dcc8d0', '--text': '#301820', '--text2': '#805060', '--text3': '#b08090', '--accent': '#a06070' },
+    vars: { '--bg': '#f5edf0', '--bg2': '#ffffff', '--bg3': '#ecdde3', '--border': '#dcc8d0', '--text': '#301820', '--text2': '#805060', '--text3': '#8a5a6a', '--accent': '#a06070' },
   },
   {
     id: 'muted-clay', label: 'クレイ', preview: '#f0ebe5', category: 'くすみ',
-    vars: { '--bg': '#f5f0ea', '--bg2': '#ffffff', '--bg3': '#ece4d8', '--border': '#dcd0c0', '--text': '#2c2018', '--text2': '#7a6050', '--text3': '#a89070', '--accent': '#8a6848' },
+    vars: { '--bg': '#f5f0ea', '--bg2': '#ffffff', '--bg3': '#ece4d8', '--border': '#dcd0c0', '--text': '#2c2018', '--text2': '#7a6050', '--text3': '#7d6748', '--accent': '#8a6848' },
   },
   {
     id: 'muted-sky', label: 'スモーキースカイ', preview: '#e8eef5', category: 'くすみ',
-    vars: { '--bg': '#ecf1f8', '--bg2': '#ffffff', '--bg3': '#dce6f0', '--border': '#c4d4e4', '--text': '#182030', '--text2': '#486080', '--text3': '#8098b0', '--accent': '#4878a8' },
+    vars: { '--bg': '#ecf1f8', '--bg2': '#ffffff', '--bg3': '#dce6f0', '--border': '#c4d4e4', '--text': '#182030', '--text2': '#486080', '--text3': '#55708c', '--accent': '#4878a8' },
   },
   {
     id: 'muted-olive', label: 'オリーブ', preview: '#eceee0', category: 'くすみ',
-    vars: { '--bg': '#f0f2e4', '--bg2': '#ffffff', '--bg3': '#e4e8d4', '--border': '#ccd4b0', '--text': '#202818', '--text2': '#586040', '--text3': '#889868', '--accent': '#688048' },
+    vars: { '--bg': '#f0f2e4', '--bg2': '#ffffff', '--bg3': '#e4e8d4', '--border': '#ccd4b0', '--text': '#202818', '--text2': '#586040', '--text3': '#5f7040', '--accent': '#688048' },
   },
   // --- パステル ---
   {
     id: 'pastel-blue', label: 'ベビーブルー', preview: '#dbeafe', category: 'パステル',
-    vars: { '--bg': '#eff6ff', '--bg2': '#dbeafe', '--bg3': '#bfdbfe', '--border': '#93c5fd', '--text': '#1e3a5f', '--text2': '#3b6ea8', '--text3': '#60a5fa', '--accent': '#2563eb' },
+    vars: { '--bg': '#eff6ff', '--bg2': '#dbeafe', '--bg3': '#bfdbfe', '--border': '#93c5fd', '--text': '#1e3a5f', '--text2': '#3b6ea8', '--text3': '#2563eb', '--accent': '#2563eb' },
   },
   {
     id: 'pastel-pink', label: 'ベビーピンク', preview: '#fce7f3', category: 'パステル',
-    vars: { '--bg': '#fdf2f8', '--bg2': '#fce7f3', '--bg3': '#fbcfe8', '--border': '#f9a8d4', '--text': '#500724', '--text2': '#9d174d', '--text3': '#db2777', '--accent': '#db2777' },
+    vars: { '--bg': '#fdf2f8', '--bg2': '#fce7f3', '--bg3': '#fbcfe8', '--border': '#f9a8d4', '--text': '#500724', '--text2': '#9d174d', '--text3': '#be185d', '--accent': '#db2777' },
   },
   {
     id: 'pastel-lavender', label: 'ラベンダー', preview: '#ede9fe', category: 'パステル',
@@ -58,19 +58,19 @@ export const THEMES: { id: string; label: string; preview: string; category: str
   },
   {
     id: 'pastel-peach', label: 'ピーチ', preview: '#ffedd5', category: 'パステル',
-    vars: { '--bg': '#fff7ed', '--bg2': '#ffedd5', '--bg3': '#fed7aa', '--border': '#fdba74', '--text': '#431407', '--text2': '#9a3412', '--text3': '#ea580c', '--accent': '#ea580c' },
+    vars: { '--bg': '#fff7ed', '--bg2': '#ffedd5', '--bg3': '#fed7aa', '--border': '#fdba74', '--text': '#431407', '--text2': '#9a3412', '--text3': '#c2410c', '--accent': '#ea580c' },
   },
   {
     id: 'pastel-mint', label: 'ミント', preview: '#d1fae5', category: 'パステル',
-    vars: { '--bg': '#f0fdf4', '--bg2': '#dcfce7', '--bg3': '#bbf7d0', '--border': '#86efac', '--text': '#052e16', '--text2': '#166534', '--text3': '#16a34a', '--accent': '#16a34a' },
+    vars: { '--bg': '#f0fdf4', '--bg2': '#dcfce7', '--bg3': '#bbf7d0', '--border': '#86efac', '--text': '#052e16', '--text2': '#166534', '--text3': '#15803d', '--accent': '#16a34a' },
   },
   {
     id: 'pastel-lemon', label: 'レモン', preview: '#fef9c3', category: 'パステル',
-    vars: { '--bg': '#fefce8', '--bg2': '#fef9c3', '--bg3': '#fef08a', '--border': '#fde047', '--text': '#3f3010', '--text2': '#a16207', '--text3': '#ca8a04', '--accent': '#ca8a04' },
+    vars: { '--bg': '#fefce8', '--bg2': '#fef9c3', '--bg3': '#fef08a', '--border': '#fde047', '--text': '#3f3010', '--text2': '#a16207', '--text3': '#a16207', '--accent': '#ca8a04' },
   },
   {
     id: 'pastel-rose', label: 'ミルクティー', preview: '#fce7e0', category: 'パステル',
-    vars: { '--bg': '#fdf4f0', '--bg2': '#fce7e0', '--bg3': '#f8d0c4', '--border': '#f0b8a8', '--text': '#3a1810', '--text2': '#8a4838', '--text3': '#c07060', '--accent': '#c06040' },
+    vars: { '--bg': '#fdf4f0', '--bg2': '#fce7e0', '--bg3': '#f8d0c4', '--border': '#f0b8a8', '--text': '#3a1810', '--text2': '#8a4838', '--text3': '#9a4f40', '--accent': '#c06040' },
   },
   // --- 原色系 ---
   {
@@ -83,15 +83,15 @@ export const THEMES: { id: string; label: string; preview: string; category: str
   },
   {
     id: 'primary-green', label: 'グリーン', preview: '#22c55e', category: '原色',
-    vars: { '--bg': '#f0fdf4', '--bg2': '#ffffff', '--bg3': '#dcfce7', '--border': '#86efac', '--text': '#14532d', '--text2': '#15803d', '--text3': '#16a34a', '--accent': '#16a34a' },
+    vars: { '--bg': '#f0fdf4', '--bg2': '#ffffff', '--bg3': '#dcfce7', '--border': '#86efac', '--text': '#14532d', '--text2': '#15803d', '--text3': '#15803d', '--accent': '#16a34a' },
   },
   {
     id: 'primary-yellow', label: 'イエロー', preview: '#eab308', category: '原色',
-    vars: { '--bg': '#fefce8', '--bg2': '#ffffff', '--bg3': '#fef9c3', '--border': '#fde047', '--text': '#422006', '--text2': '#a16207', '--text3': '#ca8a04', '--accent': '#eab308' },
+    vars: { '--bg': '#fefce8', '--bg2': '#ffffff', '--bg3': '#fef9c3', '--border': '#fde047', '--text': '#422006', '--text2': '#a16207', '--text3': '#a16207', '--accent': '#eab308' },
   },
   {
     id: 'primary-orange', label: 'オレンジ', preview: '#f97316', category: '原色',
-    vars: { '--bg': '#fff7ed', '--bg2': '#ffffff', '--bg3': '#ffedd5', '--border': '#fdba74', '--text': '#431407', '--text2': '#c2410c', '--text3': '#ea580c', '--accent': '#f97316' },
+    vars: { '--bg': '#fff7ed', '--bg2': '#ffffff', '--bg3': '#ffedd5', '--border': '#fdba74', '--text': '#431407', '--text2': '#c2410c', '--text3': '#c2410c', '--accent': '#f97316' },
   },
   {
     id: 'primary-purple', label: 'パープル', preview: '#a855f7', category: '原色',
@@ -111,7 +111,7 @@ export const THEMES: { id: string; label: string; preview: string; category: str
   },
   {
     id: 'primary-pink', label: 'ピンク', preview: '#ec4899', category: '原色',
-    vars: { '--bg': '#fdf2f8', '--bg2': '#ffffff', '--bg3': '#fce7f3', '--border': '#f9a8d4', '--text': '#500724', '--text2': '#be185d', '--text3': '#db2777', '--accent': '#ec4899' },
+    vars: { '--bg': '#fdf2f8', '--bg2': '#ffffff', '--bg3': '#fce7f3', '--border': '#f9a8d4', '--text': '#500724', '--text2': '#be185d', '--text3': '#be185d', '--accent': '#ec4899' },
   },
   // --- ビビッド（濃い系） ---
   {

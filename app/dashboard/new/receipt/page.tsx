@@ -683,7 +683,7 @@ function ReceiptInputContent() {
                 setLines([{ id: 1, accountId: '', amount: '', taxRate: 10, taxIncluded: false, memo: '' }])
               }
             }}
-              className="flex-1 py-2.5 text-sm font-bold rounded-xl transition-colors"
+              className="flex-1 min-h-[48px] py-3 text-sm font-bold rounded-xl transition-colors"
               style={{ backgroundColor: mode === m ? 'var(--accent)' : 'transparent', color: mode === m ? '#fff' : 'var(--text3)' }}>
               {m === 'expense' ? '支出' : m === 'income' ? '収入' : '振替'}
             </button>
@@ -713,7 +713,7 @@ function ReceiptInputContent() {
                 {suggestions.map(s => (
                   <button key={s} type="button"
                     onMouseDown={() => { setDescription(s); setSuggestions([]); setShowSuggestions(false) }}
-                    className="w-full text-left px-4 py-2.5 text-sm border-b last:border-b-0 active:opacity-70"
+                    className="w-full text-left px-4 min-h-[48px] py-3 text-sm border-b last:border-b-0 active:opacity-70"
                     style={{ color: 'var(--text)', borderColor: 'var(--border)' }}>{s}</button>
                 ))}
               </div>
@@ -725,7 +725,7 @@ function ReceiptInputContent() {
               <div className="grid grid-cols-2 gap-2">
                 {incomeAccounts.map(acc => (
                   <button key={acc.id} type="button" onClick={() => setIncomeAccountId(acc.id)}
-                    className="py-2 px-3 rounded-xl text-xs font-medium border transition-colors"
+                    className="min-h-[44px] py-2.5 px-3.5 rounded-xl text-[13px] font-medium border transition-colors"
                     style={{
                       backgroundColor: incomeAccountId === acc.id ? 'var(--accent)' : 'var(--bg3)',
                       borderColor: incomeAccountId === acc.id ? 'var(--accent)' : 'var(--border)',
@@ -755,7 +755,7 @@ function ReceiptInputContent() {
               <div className="grid grid-cols-2 gap-2">
                 {transferAccounts.map(acc => (
                   <button key={acc.id} type="button" onClick={() => setTransferFromId(acc.id)}
-                    className="py-2 px-3 rounded-xl text-xs font-medium border transition-colors"
+                    className="min-h-[44px] py-2.5 px-3.5 rounded-xl text-[13px] font-medium border transition-colors"
                     style={{
                       backgroundColor: transferFromId === acc.id ? 'var(--accent)' : 'var(--bg3)',
                       borderColor: transferFromId === acc.id ? 'var(--accent)' : 'var(--border)',
@@ -771,7 +771,7 @@ function ReceiptInputContent() {
               <div className="grid grid-cols-2 gap-2">
                 {transferAccounts.map(acc => (
                   <button key={acc.id} type="button" disabled={acc.id === transferFromId} onClick={() => setTransferToId(acc.id)}
-                    className="py-2 px-3 rounded-xl text-xs font-medium border transition-colors disabled:opacity-30"
+                    className="min-h-[44px] py-2.5 px-3.5 rounded-xl text-[13px] font-medium border transition-colors disabled:opacity-30"
                     style={{
                       backgroundColor: transferToId === acc.id ? 'var(--accent)' : 'var(--bg3)',
                       borderColor: transferToId === acc.id ? 'var(--accent)' : 'var(--border)',
@@ -809,7 +809,7 @@ function ReceiptInputContent() {
             <div className="grid grid-cols-2 gap-2">
               {paymentMethods.filter(pm => mode === 'income' ? pm.kind !== 'credit_card' : true).map(pm => (
                 <button key={pm.id} type="button" onClick={() => setPaymentMethodId(pm.id)}
-                  className="py-2 px-3 rounded-xl text-xs font-medium border transition-colors"
+                  className="min-h-[44px] py-2.5 px-3.5 rounded-xl text-[13px] font-medium border transition-colors"
                   style={{
                     backgroundColor: paymentMethodId === pm.id ? 'var(--accent)' : 'var(--bg3)',
                     borderColor: paymentMethodId === pm.id ? 'var(--accent)' : 'var(--border)',
@@ -1113,11 +1113,13 @@ function ReceiptInputContent() {
 
         {error && <p className="text-sm text-center" style={{ color: '#f87171' }}>{error}</p>}
 
+        <div className="sticky-save-bar">
         <button onClick={handleSubmit} disabled={loading}
-          className="w-full text-white rounded-2xl py-4 text-sm font-bold disabled:opacity-50"
+          className="w-full text-white rounded-2xl py-4 text-sm font-bold disabled:opacity-50 active:scale-[0.99] transition"
           style={{ backgroundColor: 'var(--accent)' }}>
           {loading ? '登録中...' : mode === 'income' ? `登録する（手取り¥${netAmount.toLocaleString()}）` : mode === 'transfer' ? '振替を登録' : `登録する（${lines.filter(l => l.accountId && l.amount).length}件）`}
         </button>
+        </div>
       </main>
 
       {calcLineId !== null && (

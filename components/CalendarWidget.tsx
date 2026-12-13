@@ -181,20 +181,20 @@ export function CalendarWidget({ defaultTab = 'withdrawal' }: { defaultTab?: 'wi
       <div className="flex rounded-xl overflow-hidden border" style={{ borderColor: 'var(--border)' }}>
         {([['withdrawal', '引き落とし予定'], ['balance', '収支']] as const).map(([key, label]) => (
           <button key={key} onClick={() => { setTab(key); setSelectedDay(null) }}
-            className="flex-1 py-2 text-sm font-medium transition-colors"
+            className="flex-1 min-h-[48px] py-3 text-sm font-medium transition-colors"
             style={{
               backgroundColor: tab === key ? 'var(--accent)' : 'var(--bg2)',
-              color: tab === key ? '#fff' : 'var(--text3)',
+              color: tab === key ? '#fff' : 'var(--text2)',
             }}>{label}</button>
         ))}
       </div>
 
       {/* 月ナビ */}
       <div className="flex items-center justify-between px-1">
-        <button onClick={prevMonth} className="w-9 h-9 rounded-xl flex items-center justify-center text-lg"
+        <button onClick={prevMonth} className="w-11 h-11 rounded-xl flex items-center justify-center text-lg active:opacity-60"
           style={{ backgroundColor: 'var(--bg2)', color: 'var(--text)' }}>‹</button>
         <p className="text-base font-bold" style={{ color: 'var(--text)' }}>{year}年{month + 1}月</p>
-        <button onClick={nextMonth} className="w-9 h-9 rounded-xl flex items-center justify-center text-lg"
+        <button onClick={nextMonth} className="w-11 h-11 rounded-xl flex items-center justify-center text-lg active:opacity-60"
           style={{ backgroundColor: 'var(--bg2)', color: 'var(--text)' }}>›</button>
       </div>
 

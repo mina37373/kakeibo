@@ -77,7 +77,7 @@ export function Sidebar() {
       {/* メインCTA */}
       <div className="px-4 mb-2">
         <button onClick={() => router.push('/dashboard/new/receipt')}
-          className="w-full rounded-xl py-2.5 text-sm font-bold flex items-center justify-center gap-1.5 transition-opacity hover:opacity-90"
+          className="w-full rounded-xl min-h-[48px] py-3 text-sm font-bold flex items-center justify-center gap-1.5 transition-opacity hover:opacity-90"
           style={{ backgroundColor: 'var(--accent)', color: '#fff' }}>
           <Plus size={16} strokeWidth={2.5} />収支を入力
         </button>
@@ -87,14 +87,14 @@ export function Sidebar() {
       <nav className="flex-1 overflow-y-auto px-3 flex flex-col gap-5 pb-4">
         {MENU_GROUPS.map(group => (
           <div key={group.label}>
-            <p className="text-[10px] font-semibold px-2 mb-1.5 tracking-wide" style={{ color: 'var(--text3)' }}>{group.label}</p>
+            <p className="text-[11px] font-semibold px-2 mb-1.5 tracking-wide" style={{ color: 'var(--text3)' }}>{group.label}</p>
             <div className="flex flex-col gap-0.5">
               {group.items.filter(item => !('accent' in item && item.accent)).map(item => {
                 const active = isActive(item.path)
                 const Icon = item.icon
                 return (
                   <button key={item.path} onClick={() => router.push(item.path)}
-                    className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm text-left transition-colors"
+                    className="flex items-center gap-2.5 px-2.5 min-h-[44px] py-2.5 rounded-xl text-sm text-left transition-colors"
                     style={{
                       backgroundColor: active ? 'var(--bg3)' : 'transparent',
                       color: active ? 'var(--accent)' : 'var(--text2)',
@@ -115,7 +115,7 @@ export function Sidebar() {
       <div className="px-4 py-3 border-t flex items-center justify-between gap-2" style={{ borderColor: 'var(--border)' }}>
         <span className="text-xs truncate min-w-0" style={{ color: 'var(--text3)' }}>{email}</span>
         <button onClick={handleLogout}
-          className="text-xs border rounded-lg px-2.5 py-1 shrink-0"
+          className="text-xs border rounded-lg px-3 min-h-[44px] shrink-0"
           style={{ color: 'var(--text3)', borderColor: 'var(--border)' }}>
           ログアウト
         </button>
