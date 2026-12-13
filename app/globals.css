@@ -59,6 +59,31 @@ body {
   }
 }
 
+
+/* ハーブテーマ: 白地に淡い葉の装飾（画面のみ・文字なし。印刷では出さない） */
+@media screen {
+  html[data-theme="herb"] body {
+    background-color: var(--bg);
+    background-image:
+      url("data:image/svg+xml,<svg%20xmlns='http://www.w3.org/2000/svg'%20width='260'%20height='260'%20viewBox='0%200%20260%20260'><g%20fill='none'%20stroke='%237d9b6e'%20stroke-width='2'%20stroke-linecap='round'%20opacity='0.55'><path%20d='M30%20240%20C60%20170%2090%20110%20150%2040'/></g><g%20opacity='0.5'><ellipse%20cx='62'%20cy='185'%20rx='30'%20ry='13'%20fill='%23a9c39a'%20transform='rotate(-38%2062%20185)'/><ellipse%20cx='92'%20cy='140'%20rx='32'%20ry='14'%20fill='%238fb184'%20transform='rotate(-30%2092%20140)'/><ellipse%20cx='122'%20cy='98'%20rx='30'%20ry='13'%20fill='%23b7cda9'%20transform='rotate(-42%20122%2098)'/><ellipse%20cx='148'%20cy='58'%20rx='26'%20ry='11'%20fill='%239dbb90'%20transform='rotate(-35%20148%2058)'/><ellipse%20cx='78'%20cy='205'%20rx='24'%20ry='10'%20fill='%23c3d4b8'%20transform='rotate(18%2078%20205)'/><ellipse%20cx='110'%20cy='158'%20rx='25'%20ry='11'%20fill='%23a9c39a'%20transform='rotate(24%20110%20158)'/><ellipse%20cx='140'%20cy='112'%20rx='23'%20ry='10'%20fill='%23c9b8d6'%20transform='rotate(20%20140%20112)'/></g></svg>"),
+      url("data:image/svg+xml,<svg%20xmlns='http://www.w3.org/2000/svg'%20width='260'%20height='260'%20viewBox='0%200%20260%20260'><g%20fill='none'%20stroke='%237d9b6e'%20stroke-width='2'%20stroke-linecap='round'%20opacity='0.55'><path%20d='M30%20240%20C60%20170%2090%20110%20150%2040'/></g><g%20opacity='0.5'><ellipse%20cx='62'%20cy='185'%20rx='30'%20ry='13'%20fill='%23a9c39a'%20transform='rotate(-38%2062%20185)'/><ellipse%20cx='92'%20cy='140'%20rx='32'%20ry='14'%20fill='%238fb184'%20transform='rotate(-30%2092%20140)'/><ellipse%20cx='122'%20cy='98'%20rx='30'%20ry='13'%20fill='%23b7cda9'%20transform='rotate(-42%20122%2098)'/><ellipse%20cx='148'%20cy='58'%20rx='26'%20ry='11'%20fill='%239dbb90'%20transform='rotate(-35%20148%2058)'/><ellipse%20cx='78'%20cy='205'%20rx='24'%20ry='10'%20fill='%23c3d4b8'%20transform='rotate(18%2078%20205)'/><ellipse%20cx='110'%20cy='158'%20rx='25'%20ry='11'%20fill='%23a9c39a'%20transform='rotate(24%20110%20158)'/><ellipse%20cx='140'%20cy='112'%20rx='23'%20ry='10'%20fill='%23c9b8d6'%20transform='rotate(20%20140%20112)'/></g></svg>"),
+      radial-gradient(560px 380px at 108% -6%, rgba(169,195,154,0.20), transparent 62%),
+      radial-gradient(520px 360px at -8% 104%, rgba(201,184,214,0.16), transparent 62%),
+      linear-gradient(180deg, #fdfef9 0%, var(--bg) 46%, #f3f6ea 100%);
+    background-repeat: no-repeat, no-repeat, no-repeat, no-repeat, no-repeat;
+    background-position: right -46px top -30px, left -70px bottom -54px, right top, left bottom, center;
+    background-size: 250px 250px, 220px 220px, auto, auto, auto;
+    background-attachment: fixed, fixed, fixed, fixed, fixed;
+  }
+  html[data-theme="herb"] .rounded-2xl.border {
+    border-color: var(--border);
+    box-shadow: 0 1px 2px rgba(90,115,80,0.05), 0 10px 24px rgba(90,115,80,0.07);
+  }
+}
+@media print {
+  html[data-theme="herb"] body { background: #ffffff !important; background-image: none !important; }
+}
+
 input[type="date"] {
   box-sizing: border-box;
   max-width: 100%;

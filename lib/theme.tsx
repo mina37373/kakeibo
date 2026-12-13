@@ -5,6 +5,11 @@ import { createContext, useContext, useEffect, useState } from 'react'
 export type ThemeId = string
 
 export const THEMES: { id: string; label: string; preview: string; category: string; vars: Record<string, string> }[] = [
+  // --- ボタニカル系 ---
+  {
+    id: 'herb', label: 'ハーブ', preview: '#eef3e6', category: 'ボタニカル',
+    vars: { '--bg': '#f8faf3', '--bg2': '#ffffff', '--bg3': '#edf3e4', '--border': '#d8e2cc', '--text': '#2e3a2a', '--text2': '#5c6e57', '--text3': '#5f7358', '--accent': '#6d8f5f' },
+  },
   // --- ライト系 ---
   {
     id: 'light', label: 'クリーン', preview: '#f1f5f9', category: 'ライト',
@@ -182,12 +187,13 @@ export const THEMES: { id: string; label: string; preview: string; category: str
   },
 ]
 
-const CATEGORIES = ['ライト', 'くすみ', 'パステル', '原色', 'ビビッド', 'ダーク', 'フルカラー']
+const CATEGORIES = ['ボタニカル', 'ライト', 'くすみ', 'パステル', '原色', 'ビビッド', 'ダーク', 'フルカラー']
 
 export function applyThemeVars(id: string) {
   const theme = THEMES.find(t => t.id === id)
   if (!theme) return
   const root = document.documentElement
+  root.dataset.theme = id
   Object.entries(theme.vars).forEach(([key, val]) => root.style.setProperty(key, val))
 }
 

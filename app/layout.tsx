@@ -22,6 +22,7 @@ const themeInitScript = `(function(){
     var vars = map[id] || map['light'];
     if (vars) {
       var root = document.documentElement;
+      root.setAttribute('data-theme', map[id] ? id : 'light');
       Object.keys(vars).forEach(function(k){ root.style.setProperty(k, vars[k]); });
     }
   } catch(e) {}
