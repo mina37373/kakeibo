@@ -10,6 +10,18 @@ export const THEMES: { id: string; label: string; preview: string; category: str
     id: 'herb', label: 'ハーブ', preview: '#eef3e6', category: 'ボタニカル',
     vars: { '--bg': '#f8faf3', '--bg2': '#ffffff', '--bg3': '#edf3e4', '--border': '#d8e2cc', '--text': '#2e3a2a', '--text2': '#5c6e57', '--text3': '#5f7358', '--accent': '#6d8f5f' },
   },
+  {
+    id: 'lavender', label: 'ラベンダー', preview: 'linear-gradient(135deg, #f4eef9 0%, #e2d4ef 55%, #b7a6d3 100%)', category: 'ボタニカル',
+    vars: { '--bg': '#f7f2fa', '--bg2': '#ffffff', '--bg3': '#ece2f3', '--border': '#d9cbe6', '--text': '#342a45', '--text2': '#5d4f73', '--text3': '#66577c', '--accent': '#755c9c' },
+  },
+  {
+    id: 'orange', label: 'オレンジ', preview: 'linear-gradient(135deg, #fffaf2 0%, #f6e3c8 55%, #e8913a 100%)', category: 'ボタニカル',
+    vars: { '--bg': '#fdf8ef', '--bg2': '#ffffff', '--bg3': '#f6ead6', '--border': '#e8d5b8', '--text': '#3a2c1e', '--text2': '#6e5a44', '--text3': '#75604a', '--accent': '#b45f16' },
+  },
+  {
+    id: 'aquarium', label: '水族館', preview: 'linear-gradient(135deg, #f4fafc 0%, #cfe7f2 55%, #5b9bc4 100%)', category: 'ボタニカル',
+    vars: { '--bg': '#f2f8fb', '--bg2': '#ffffff', '--bg3': '#e0eff6', '--border': '#c3dcea', '--text': '#1e3442', '--text2': '#44657a', '--text3': '#4d6f84', '--accent': '#2f7396' },
+  },
   // --- ライト系 ---
   {
     id: 'light', label: 'クリーン', preview: '#f1f5f9', category: 'ライト',
