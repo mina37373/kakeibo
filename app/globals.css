@@ -124,6 +124,28 @@ body {
 @media print {
   html[data-theme="orange"] body { background: #ffffff !important; background-image: none !important; }
 }
+/* 水族館テーマ: 白〜淡い水色の地に隅の魚モチーフ（画面のみ・文字なし） */
+@media screen {
+  html[data-theme="aquarium"] body {
+    background-color: var(--bg);
+    background-image:
+      url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%27360%27%20height%3D%27360%27%20viewBox%3D%270%200%20360%20360%27%3E%3Cg%20opacity%3D%270.75%27%3E%3Cellipse%20cx%3D%27255%27%20cy%3D%27285%27%20rx%3D%2739%27%20ry%3D%2717%27%20fill%3D%27%235b9bc4%27%2F%3E%3Cpath%20d%3D%27M290%20285%20L315%20267%20L315%20303%20Z%27%20fill%3D%27%235b9bc4%27%2F%3E%3Ccircle%20cx%3D%27232%27%20cy%3D%27282%27%20r%3D%273.0%27%20fill%3D%27%23ffffff%27%2F%3E%3Cpath%20d%3D%27M248%20270%20Q257%20285%20248%20300%27%20fill%3D%27none%27%20stroke%3D%27%23ffffff%27%20stroke-width%3D%272.3%27%20opacity%3D%27.55%27%2F%3E%3C%2Fg%3E%3Cg%20opacity%3D%270.75%27%3E%3Cellipse%20cx%3D%27185%27%20cy%3D%27320%27%20rx%3D%2729%27%20ry%3D%2713%27%20fill%3D%27%237db3d4%27%2F%3E%3Cpath%20d%3D%27M210%20320%20L229%20306%20L229%20334%20Z%27%20fill%3D%27%237db3d4%27%2F%3E%3Ccircle%20cx%3D%27168%27%20cy%3D%27317%27%20r%3D%272.2%27%20fill%3D%27%23ffffff%27%2F%3E%3Cpath%20d%3D%27M180%20309%20Q187%20320%20180%20331%27%20fill%3D%27none%27%20stroke%3D%27%23ffffff%27%20stroke-width%3D%271.7%27%20opacity%3D%27.55%27%2F%3E%3C%2Fg%3E%3Cg%20opacity%3D%270.75%27%3E%3Cellipse%20cx%3D%27300%27%20cy%3D%27225%27%20rx%3D%2727%27%20ry%3D%2712%27%20fill%3D%27%234a8ab5%27%2F%3E%3Cpath%20d%3D%27M324%20225%20L342%20212%20L342%20238%20Z%27%20fill%3D%27%234a8ab5%27%2F%3E%3Ccircle%20cx%3D%27284%27%20cy%3D%27223%27%20r%3D%272.1%27%20fill%3D%27%23ffffff%27%2F%3E%3Cpath%20d%3D%27M295%20215%20Q302%20225%20295%20235%27%20fill%3D%27none%27%20stroke%3D%27%23ffffff%27%20stroke-width%3D%271.6%27%20opacity%3D%27.55%27%2F%3E%3C%2Fg%3E%3Cg%20opacity%3D%270.75%27%3E%3Cellipse%20cx%3D%27215%27%20cy%3D%27255%27%20rx%3D%2721%27%20ry%3D%279%27%20fill%3D%27%23a8cbe2%27%2F%3E%3Cpath%20d%3D%27M234%20255%20L247%20245%20L247%20265%20Z%27%20fill%3D%27%23a8cbe2%27%2F%3E%3Ccircle%20cx%3D%27203%27%20cy%3D%27253%27%20r%3D%271.6%27%20fill%3D%27%23ffffff%27%2F%3E%3Cpath%20d%3D%27M211%20247%20Q216%20255%20211%20263%27%20fill%3D%27none%27%20stroke%3D%27%23ffffff%27%20stroke-width%3D%271.2%27%20opacity%3D%27.55%27%2F%3E%3C%2Fg%3E%3Cg%20opacity%3D%270.75%27%3E%3Cellipse%20cx%3D%27320%27%20cy%3D%27320%27%20rx%3D%2724%27%20ry%3D%2710%27%20fill%3D%27%238fc0dc%27%2F%3E%3Cpath%20d%3D%27M341%20320%20L356%20309%20L356%20331%20Z%27%20fill%3D%27%238fc0dc%27%2F%3E%3Ccircle%20cx%3D%27306%27%20cy%3D%27318%27%20r%3D%271.8%27%20fill%3D%27%23ffffff%27%2F%3E%3Cpath%20d%3D%27M316%20311%20Q321%20320%20316%20329%27%20fill%3D%27none%27%20stroke%3D%27%23ffffff%27%20stroke-width%3D%271.4%27%20opacity%3D%27.55%27%2F%3E%3C%2Fg%3E%3Cg%20opacity%3D%270.75%27%3E%3Cellipse%20cx%3D%27150%27%20cy%3D%27285%27%20rx%3D%2717%27%20ry%3D%278%27%20fill%3D%27%23c3dcee%27%2F%3E%3Cpath%20d%3D%27M165%20285%20L176%20277%20L176%20293%20Z%27%20fill%3D%27%23c3dcee%27%2F%3E%3Ccircle%20cx%3D%27140%27%20cy%3D%27284%27%20r%3D%271.3%27%20fill%3D%27%23ffffff%27%2F%3E%3Cpath%20d%3D%27M147%20278%20Q151%20285%20147%20292%27%20fill%3D%27none%27%20stroke%3D%27%23ffffff%27%20stroke-width%3D%271.0%27%20opacity%3D%27.55%27%2F%3E%3C%2Fg%3E%3Ccircle%20cx%3D%27180%27%20cy%3D%27215%27%20r%3D%276%27%20fill%3D%27none%27%20stroke%3D%27%237db3d4%27%20stroke-width%3D%271.8%27%20opacity%3D%27.65%27%2F%3E%3Ccircle%20cx%3D%27205%27%20cy%3D%27195%27%20r%3D%274%27%20fill%3D%27none%27%20stroke%3D%27%237db3d4%27%20stroke-width%3D%271.8%27%20opacity%3D%27.65%27%2F%3E%3Ccircle%20cx%3D%27285%27%20cy%3D%27165%27%20r%3D%275%27%20fill%3D%27none%27%20stroke%3D%27%237db3d4%27%20stroke-width%3D%271.8%27%20opacity%3D%27.65%27%2F%3E%3Ccircle%20cx%3D%27240%27%20cy%3D%27180%27%20r%3D%273.5%27%20fill%3D%27none%27%20stroke%3D%27%237db3d4%27%20stroke-width%3D%271.8%27%20opacity%3D%27.65%27%2F%3E%3Ccircle%20cx%3D%27325%27%20cy%3D%27270%27%20r%3D%274%27%20fill%3D%27none%27%20stroke%3D%27%237db3d4%27%20stroke-width%3D%271.8%27%20opacity%3D%27.65%27%2F%3E%3Cpath%20d%3D%27M315%20360%20C301%20320%20327%20295%20311%20258%27%20fill%3D%27none%27%20stroke%3D%27%236fa287%27%20stroke-width%3D%275%27%20stroke-linecap%3D%27round%27%20opacity%3D%27.5%27%2F%3E%3Cpath%20d%3D%27M338%20360%20C324%20320%20350%20295%20334%20258%27%20fill%3D%27none%27%20stroke%3D%27%236fa287%27%20stroke-width%3D%275%27%20stroke-linecap%3D%27round%27%20opacity%3D%27.5%27%2F%3E%3C%2Fsvg%3E"),
+      radial-gradient(540px 380px at 108% 104%, rgba(91,155,196,0.20), transparent 62%),
+      radial-gradient(460px 300px at -8% -6%, rgba(168,203,226,0.28), transparent 62%),
+      linear-gradient(180deg, #fcfefe 0%, var(--bg) 48%, #e6f2f8 100%);
+    background-repeat: no-repeat, no-repeat, no-repeat, no-repeat;
+    background-position: right -64px bottom -70px, right bottom, left top, center;
+    background-size: 330px 330px, auto, auto, auto;
+    background-attachment: fixed, fixed, fixed, fixed;
+  }
+  html[data-theme="aquarium"] .rounded-2xl.border {
+    border-color: var(--border);
+    box-shadow: 0 1px 2px rgba(60,110,140,0.05), 0 10px 24px rgba(60,110,140,0.07);
+  }
+}
+@media print {
+  html[data-theme="aquarium"] body { background: #ffffff !important; background-image: none !important; }
+}
 @media print {
   html[data-theme="herb"] body { background: #ffffff !important; background-image: none !important; }
 }

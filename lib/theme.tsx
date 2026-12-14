@@ -18,6 +18,10 @@ export const THEMES: { id: string; label: string; preview: string; category: str
     id: 'orange', label: 'オレンジ', preview: 'linear-gradient(135deg, #fffaf2 0%, #f6e3c8 55%, #e8913a 100%)', category: 'ボタニカル',
     vars: { '--bg': '#fdf8ef', '--bg2': '#ffffff', '--bg3': '#f6ead6', '--border': '#e8d5b8', '--text': '#3a2c1e', '--text2': '#6e5a44', '--text3': '#75604a', '--accent': '#b45f16' },
   },
+  {
+    id: 'aquarium', label: '水族館', preview: 'linear-gradient(135deg, #f4fafc 0%, #cfe7f2 55%, #5b9bc4 100%)', category: 'ボタニカル',
+    vars: { '--bg': '#f2f8fb', '--bg2': '#ffffff', '--bg3': '#e0eff6', '--border': '#c3dcea', '--text': '#1e3442', '--text2': '#44657a', '--text3': '#4d6f84', '--accent': '#2f7396' },
+  },
   // --- ライト系 ---
   {
     id: 'light', label: 'クリーン', preview: '#f1f5f9', category: 'ライト',
