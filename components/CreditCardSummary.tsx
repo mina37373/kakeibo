@@ -10,7 +10,7 @@ import { Bell, CreditCard as CreditCardIcon, Landmark } from 'lucide-react'
 
 type CreditCard = { id: string; name: string; account_id: string; closing_day: number | null; payment_day: number | null; debit_pm_id?: string | null }
 type BankAccount = { id: string; name: string; account_id: string }
-type PendingDetail = { key: string; txnId: string; date: string; description: string; amount: number }
+type PendingDetail = { key: string; txnId: string; date: string; description: string; amount: number; totalAmount?: number }
 
 const fmt = (d: Date) => `${d.getMonth() + 1}/${d.getDate()}`
 const fmtFull = (d: Date) => `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`
@@ -179,7 +179,12 @@ function DetailList({ details, detailLoading, onDetailClick }: {
             <p className="text-xs font-medium truncate" style={{ color: 'var(--text)' }}>{d.description || '（内容なし）'}</p>
             <p className="text-xs" style={{ color: 'var(--text3)' }}>{d.date}</p>
           </div>
-          <p className="text-xs font-medium shrink-0 ml-2" style={{ color: 'var(--text2)' }}>¥{d.amount.toLocaleString()}</p>
+          <div className="shrink-0 ml-2 text-right">
+            <p className="text-xs font-medium" style={{ color: 'var(--text2)' }}>¥{(d.totalAmount ?? d.amount).toLocaleString()}</p>
+            {d.totalAmount !== undefined && d.amount !== d.totalAmount && (
+              <p className="text-[10px]" style={{ color: 'var(--text3)' }}>未払い残り ¥{d.amount.toLocaleString()}</p>
+            )}
+          </div>
         </div>
       ))}
     </div>
@@ -286,9 +291,8 @@ export function CreditCardSummaryList({ highlightCardId }: { highlightCardId?: s
     }
     const { data } = await supabase
       .from('journal_entries')
-      .select('credit_amount, transactions!inner(id, date, description)')
+      .select('debit_amount, credit_amount, transactions!inner(id, date, description)')
       .eq('account_id', accountId)
-      .gt('credit_amount', 0)
       .gte('transactions.date', startDate)
       .lte('transactions.date', endDate)
       .order('transactions(date)', { ascending: false })
@@ -299,9 +303,12 @@ export function CreditCardSummaryList({ highlightCardId }: { highlightCardId?: s
         const txnId = e.transactions?.id ?? ''
         const mapKey = `${e.transactions?.date}|||${e.transactions?.description}`
         if (!map[mapKey]) { map[mapKey] = { key: mapKey, txnId, date: e.transactions?.date ?? '', description: e.transactions?.description ?? '', amount: 0 }; order.push(mapKey) }
-        map[mapKey].amount += e.credit_amount ?? 0
+        // 値引きのマイナス明細と返金（借方）を含めた取引合計にする。引き落とし自体は利用分ではないので除く
+        if (!(e.transactions?.description ?? '').includes('引き落とし')) {
+          map[mapKey].amount += (e.credit_amount ?? 0) - (e.debit_amount ?? 0)
+        }
       })
-      setDetailsByKey(prev => ({ ...prev, [key]: order.map(k => map[k]) }))
+      setDetailsByKey(prev => ({ ...prev, [key]: order.map(k => map[k]).filter(d => d.amount !== 0) }))
     }
     setDetailLoadingKey(null)
   }
@@ -321,7 +328,7 @@ export function CreditCardSummaryList({ highlightCardId }: { highlightCardId?: s
 
     const entries = await fetchAllRows(() => supabase
       .from('journal_entries')
-      .select('debit_amount, credit_amount, account_id, transactions!inner(date)')
+      .select('debit_amount, credit_amount, account_id, transactions!inner(date, description)')
       .order('id'))
 
     if (entries) {
@@ -344,9 +351,9 @@ export function CreditCardSummaryList({ highlightCardId }: { highlightCardId?: s
           const open = getOpenCycle(card.closing_day, card.payment_day)
           const openEntries = cardEntries.filter((e: any) => {
             const d = e.transactions?.date ?? ''
-            return d >= open.cycleStartStr && d <= open.cycleEndStr && (e.credit_amount ?? 0) > 0
+            return d >= open.cycleStartStr && d <= open.cycleEndStr && !(e.transactions?.description ?? '').includes('引き落とし')
           })
-          openBal[card.id] = openEntries.reduce((s: number, e: any) => s + e.credit_amount, 0)
+          openBal[card.id] = openEntries.reduce((s: number, e: any) => s + (e.credit_amount ?? 0) - (e.debit_amount ?? 0), 0)
 
           // 「引き落とし予定」は、未払い合計から現在進行中（まだ締まっていない）サイクル分を除いた金額にする。
           // 直近1サイクルだけを見て計算すると、引き落とし登録を忘れたまま次のサイクルに入ったときに
@@ -358,9 +365,9 @@ export function CreditCardSummaryList({ highlightCardId }: { highlightCardId?: s
           const pending = getPendingCycle(card.closing_day, card.payment_day)
           const latestCycleEntries = cardEntries.filter((e: any) => {
             const d = e.transactions?.date ?? ''
-            return d >= pending.cycleStartStr && d <= pending.cycleEndStr && (e.credit_amount ?? 0) > 0
+            return d >= pending.cycleStartStr && d <= pending.cycleEndStr && !(e.transactions?.description ?? '').includes('引き落とし')
           })
-          latestCycleOnlyBal[card.id] = latestCycleEntries.reduce((s: number, e: any) => s + e.credit_amount, 0)
+          latestCycleOnlyBal[card.id] = latestCycleEntries.reduce((s: number, e: any) => s + (e.credit_amount ?? 0) - (e.debit_amount ?? 0), 0)
         }
       })
       setBalances(totalBal)
