@@ -163,3 +163,75 @@ export async function POST(req: NextRequest) {
     { status: 201 },
   )
 }
+
+/**
+ * 支払い方法（＋紐づく勘定科目）を削除する。本人の指示で不要な口座を消す場合のみ使う。
+ * { "name": "すもとペイ" }
+ * 設定画面の削除と同じ形だが安全側に倒し、紐づく科目に仕訳が1件でもあれば
+ * 支払い方法も科目も消さずに 409 を返す（過去の取引を壊さないため）。
+ * 仕訳が無ければ支払い方法と科目の両方を削除する。
+ */
+export async function DELETE(req: NextRequest) {
+  const ctx = await authorizeShiro(req)
+  if (isErrorResponse(ctx)) return ctx
+  const { supabase, householdId } = ctx
+
+  let body: Record<string, unknown>
+  try {
+    body = (await req.json()) as Record<string, unknown>
+  } catch {
+    return badRequest('JSONとして読み取れませんでした')
+  }
+
+  const name = typeof body.name === 'string' ? body.name.trim() : ''
+  if (!name) return badRequest('name は必須です')
+
+  const [{ data: accounts, error: accError }, { data: pms, error: pmError }] =
+    await Promise.all([
+      fetchMaster<{ id: string; name: string; type: string }>(supabase, 'accounts', householdId),
+      fetchMaster<{ id: string; name: string; kind: string; account_id: string }>(
+        supabase, 'payment_methods', householdId,
+      ),
+    ])
+  if (accError) return dbError('勘定科目の取得に失敗しました', accError)
+  if (pmError) return dbError('支払方法の取得に失敗しました', pmError)
+
+  const pm = (pms ?? []).find((p) => p.name === name)
+  const account = (accounts ?? []).find((a) => a.name === name)
+  if (!pm && !account) {
+    return NextResponse.json({ error: '同名の支払い方法・科目がありません' }, { status: 404 })
+  }
+
+  // 紐づく科目（支払い方法の account_id と同名科目の両方）に仕訳があれば消さない
+  const accountIds = [...new Set([pm?.account_id, account?.id].filter(Boolean) as string[])]
+  for (const accountId of accountIds) {
+    const { count, error: countError } = await supabase
+      .from('journal_entries')
+      .select('id', { count: 'exact', head: true })
+      .eq('account_id', accountId)
+    if (countError) return dbError('仕訳の確認に失敗しました', countError)
+    if (count) {
+      return NextResponse.json(
+        { error: '仕訳が残っているため削除できません', entries: count },
+        { status: 409 },
+      )
+    }
+  }
+
+  if (pm) {
+    const { error: pmDeleteError } = await supabase
+      .from('payment_methods')
+      .delete()
+      .eq('id', pm.id)
+    if (pmDeleteError) return dbError('支払方法の削除に失敗しました', pmDeleteError)
+  }
+  for (const accountId of accountIds) {
+    const { error: accDeleteError } = await supabase
+      .from('accounts')
+      .delete()
+      .eq('id', accountId)
+    if (accDeleteError) return dbError('勘定科目の削除に失敗しました', accDeleteError)
+  }
+
+  return NextResponse.json({ name, deleted: true })
+}
