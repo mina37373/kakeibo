@@ -245,13 +245,13 @@ function CardCycleInfo({ pending, open, card, pendingCycleBalances, openCycleBal
       </div>
       <div className="rounded-xl border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
         <div
-          onClick={openAmt > 0 ? onToggleOpen : undefined}
+          onClick={openAmt !== 0 ? onToggleOpen : undefined}
           className="p-3 flex justify-between items-center"
-          style={{ cursor: openAmt > 0 ? 'pointer' : 'default' }}
+          style={{ cursor: openAmt !== 0 ? 'pointer' : 'default' }}
         >
           <span className="text-xs flex items-center gap-1" style={{ color: 'var(--text3)' }}>
             今サイクル（{open.periodLabel}）
-            {openAmt > 0 && <span className="text-[10px]">{openExpanded ? '▲' : '▼'}</span>}
+            {openAmt !== 0 && <span className="text-[10px]">{openExpanded ? '▲' : '▼'}</span>}
           </span>
           <span className="text-sm font-medium" style={{ color: 'var(--text2)' }}>¥{openAmt.toLocaleString()}</span>
         </div>
