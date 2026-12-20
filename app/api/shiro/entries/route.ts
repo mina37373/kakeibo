@@ -33,7 +33,7 @@ import { authorizeShiro, dbError, fetchMaster, isErrorResponse } from '@/lib/shi
  *
  * 科目名・支払方法名が既存にない場合は自動作成せず 400 エラーを返す
  * （科目を増やすのは設定画面から本人が行う）。
- * 既存取引への変更は PATCH（税率の後付け）と PUT（合計金額が同じ場合の
+ * 既存取引への変更は PATCH（税率の後付け・支払い口座の振り分け）と PUT（合計金額が同じ場合の
  * 明細差し替え）、および本人の指示で入力した取引の取り消し（DELETE）のみ。
  * それ以外の既存データの変更・削除は行わない。
  */
@@ -281,6 +281,56 @@ export async function PATCH(req: NextRequest) {
   const transactionId =
     typeof body.transaction_id === 'string' ? body.transaction_id.trim() : ''
   if (!transactionId) return badRequest('transaction_id は必須です')
+
+  // 支払い口座の振り分け: { transaction_id, from_account, to_account }
+  // 金額・日付・科目・税率は変えず、該当明細の account_id だけを付け替える。
+  // 口座を分ける場合（例: すもとペイ → 美奈すもとペイ）に使う。
+  const fromAccountName =
+    typeof body.from_account === 'string' ? body.from_account.trim() : ''
+  const toAccountName =
+    typeof body.to_account === 'string' ? body.to_account.trim() : ''
+  if (fromAccountName || toAccountName) {
+    if (!fromAccountName || !toAccountName) {
+      return badRequest('from_account と to_account は両方指定してください')
+    }
+    if (fromAccountName === toAccountName) {
+      return badRequest('from_account と to_account が同じです')
+    }
+    const { data: accounts, error: accError } = await fetchMaster<{
+      id: string; name: string; type: string
+    }>(supabase, 'accounts', ctx.householdId)
+    if (accError) return dbError('勘定科目の取得に失敗しました', accError)
+    const fromAccount = (accounts ?? []).find((a) => a.name === fromAccountName)
+    const toAccount = (accounts ?? []).find((a) => a.name === toAccountName)
+    if (!fromAccount || !toAccount) {
+      return badRequest('存在しない科目名です', {
+        unknown_accounts: [
+          ...(!fromAccount ? [fromAccountName] : []),
+          ...(!toAccount ? [toAccountName] : []),
+        ],
+      })
+    }
+    const { data: updated, error: updateError } = await supabase
+      .from('journal_entries')
+      .update({ account_id: toAccount.id })
+      .eq('transaction_id', transactionId)
+      .eq('account_id', fromAccount.id)
+      .select('id')
+    if (updateError) return dbError('口座の振り分けに失敗しました', updateError)
+    if (!updated || updated.length === 0) {
+      return NextResponse.json(
+        { error: '振り分け対象の明細が見つかりません' },
+        { status: 404 },
+      )
+    }
+    return NextResponse.json({
+      transaction_id: transactionId,
+      from_account: fromAccountName,
+      to_account: toAccountName,
+      updated_entries: updated.length,
+    })
+  }
+
   const taxRate = parseTaxRate(body.tax_rate)
   if (taxRate === undefined || taxRate === null) {
     return badRequest('tax_rate は 0 / 8 / 10 のいずれかで指定してください')
