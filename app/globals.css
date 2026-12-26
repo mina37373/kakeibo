@@ -302,3 +302,37 @@ input[type="date"] {
   }
   main p, main span { color: #111111 !important; }
 }
+
+/* スマホ横向き（横長・高さが小さい画面）: 左サイドバーをアイコン中心の細い帯にして、
+   取引履歴などの表が広く映るようにする。縦向き・PC（高さのある画面）は従来どおり。
+   ラベルは title / aria-label で補う。 */
+@media screen and (orientation: landscape) and (min-width: 768px) and (max-height: 500px) {
+  aside.sidebar { width: 72px; }
+  .dashboard-content { padding-left: 72px; }
+
+  .sidebar .sidebar-logo {
+    justify-content: center;
+    padding: 12px 0 8px;
+  }
+  .sidebar .sidebar-logo-text,
+  .sidebar .sidebar-cta-label,
+  .sidebar .sidebar-group-label,
+  .sidebar .sidebar-item-label,
+  .sidebar .sidebar-email,
+  .sidebar .sidebar-logout-label { display: none; }
+
+  .sidebar .sidebar-cta-wrap { padding-left: 10px; padding-right: 10px; margin-bottom: 6px; }
+  .sidebar .sidebar-cta { min-height: 48px; padding-top: 0; padding-bottom: 0; }
+
+  .sidebar .sidebar-nav { padding-left: 8px; padding-right: 8px; gap: 10px; padding-bottom: 8px; }
+  .sidebar .sidebar-item {
+    justify-content: center;
+    padding-left: 0;
+    padding-right: 0;
+    min-height: 44px;
+  }
+
+  .sidebar .sidebar-footer { justify-content: center; padding: 8px; }
+  .sidebar .sidebar-logout { width: 48px; padding-left: 0; padding-right: 0; }
+  .sidebar .sidebar-logout-icon { display: block; }
+}

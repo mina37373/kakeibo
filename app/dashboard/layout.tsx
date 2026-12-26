@@ -5,7 +5,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   return (
     <>
       <Sidebar />
-      <div className="md:pl-60 pb-[calc(64px+env(safe-area-inset-bottom))] md:pb-0">
+      <div className="dashboard-content md:pl-60 pb-[calc(64px+env(safe-area-inset-bottom))] md:pb-0">
         {children}
       </div>
       <div className="md:hidden">

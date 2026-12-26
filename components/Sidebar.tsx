@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
-import { Plus, Receipt, PieChart, CreditCard, RefreshCw, Calendar, BarChart3, Wallet, TrendingUp, Settings, FileText } from 'lucide-react'
+import { Plus, Receipt, PieChart, CreditCard, RefreshCw, Calendar, BarChart3, Wallet, TrendingUp, Settings, FileText, LogOut } from 'lucide-react'
 
 const MENU_GROUPS = [
   {
@@ -64,37 +64,37 @@ export function Sidebar() {
 
   return (
     <aside
-      className="no-print hidden md:flex fixed left-0 top-0 bottom-0 z-20 w-60 flex-col"
+      className="sidebar no-print hidden md:flex fixed left-0 top-0 bottom-0 z-20 w-60 flex-col"
       style={{ backgroundColor: 'var(--bg2)', borderRight: '1px solid var(--border)' }}
     >
       {/* ロゴ */}
-      <button onClick={() => router.push('/dashboard')}
-        className="flex items-center gap-2.5 px-5 pt-6 pb-4 text-left">
+      <button onClick={() => router.push('/dashboard')} title="家計簿トップ" aria-label="家計簿トップ"
+        className="sidebar-logo flex items-center gap-2.5 px-5 pt-6 pb-4 text-left">
         <img src="/icon-192.png" alt="" className="w-8 h-8 rounded-lg shrink-0" />
-        <span className="font-bold text-base" style={{ color: 'var(--text)' }}>家計簿</span>
+        <span className="sidebar-logo-text font-bold text-base" style={{ color: 'var(--text)' }}>家計簿</span>
       </button>
 
       {/* メインCTA */}
-      <div className="px-4 mb-2">
-        <button onClick={() => router.push('/dashboard/new/receipt')}
-          className="w-full rounded-xl min-h-[48px] py-3 text-sm font-bold flex items-center justify-center gap-1.5 transition-opacity hover:opacity-90"
+      <div className="sidebar-cta-wrap px-4 mb-2">
+        <button onClick={() => router.push('/dashboard/new/receipt')} title="収支を入力" aria-label="収支を入力"
+          className="sidebar-cta w-full rounded-xl min-h-[48px] py-3 text-sm font-bold flex items-center justify-center gap-1.5 transition-opacity hover:opacity-90"
           style={{ backgroundColor: 'var(--accent)', color: '#fff' }}>
-          <Plus size={16} strokeWidth={2.5} />収支を入力
+          <Plus size={16} strokeWidth={2.5} /><span className="sidebar-cta-label">収支を入力</span>
         </button>
       </div>
 
       {/* ナビ */}
-      <nav className="flex-1 overflow-y-auto px-3 flex flex-col gap-5 pb-4">
+      <nav className="sidebar-nav flex-1 overflow-y-auto px-3 flex flex-col gap-5 pb-4">
         {MENU_GROUPS.map(group => (
           <div key={group.label}>
-            <p className="text-[11px] font-semibold px-2 mb-1.5 tracking-wide" style={{ color: 'var(--text3)' }}>{group.label}</p>
+            <p className="sidebar-group-label text-[11px] font-semibold px-2 mb-1.5 tracking-wide" style={{ color: 'var(--text3)' }}>{group.label}</p>
             <div className="flex flex-col gap-0.5">
               {group.items.filter(item => !('accent' in item && item.accent)).map(item => {
                 const active = isActive(item.path)
                 const Icon = item.icon
                 return (
-                  <button key={item.path} onClick={() => router.push(item.path)}
-                    className="flex items-center gap-2.5 px-2.5 min-h-[44px] py-2.5 rounded-xl text-sm text-left transition-colors"
+                  <button key={item.path} onClick={() => router.push(item.path)} title={item.label} aria-label={item.label} aria-current={active ? 'page' : undefined}
+                    className="sidebar-item flex items-center gap-2.5 px-2.5 min-h-[44px] py-2.5 rounded-xl text-sm text-left transition-colors"
                     style={{
                       backgroundColor: active ? 'var(--bg3)' : 'transparent',
                       color: active ? 'var(--accent)' : 'var(--text2)',
@@ -102,7 +102,7 @@ export function Sidebar() {
                       boxShadow: active ? 'inset 2px 0 0 var(--accent)' : 'none',
                     }}>
                     <Icon size={16} className="shrink-0" strokeWidth={2} />
-                    <span className="truncate">{item.label}</span>
+                    <span className="sidebar-item-label truncate">{item.label}</span>
                   </button>
                 )
               })}
@@ -112,12 +112,13 @@ export function Sidebar() {
       </nav>
 
       {/* フッター：ユーザー情報 */}
-      <div className="px-4 py-3 border-t flex items-center justify-between gap-2" style={{ borderColor: 'var(--border)' }}>
-        <span className="text-xs truncate min-w-0" style={{ color: 'var(--text3)' }}>{email}</span>
-        <button onClick={handleLogout}
-          className="text-xs border rounded-lg px-3 min-h-[44px] shrink-0"
+      <div className="sidebar-footer px-4 py-3 border-t flex items-center justify-between gap-2" style={{ borderColor: 'var(--border)' }}>
+        <span className="sidebar-email text-xs truncate min-w-0" style={{ color: 'var(--text3)' }}>{email}</span>
+        <button onClick={handleLogout} title="ログアウト" aria-label="ログアウト"
+          className="sidebar-logout text-xs border rounded-lg px-3 min-h-[44px] shrink-0 flex items-center justify-center gap-1.5"
           style={{ color: 'var(--text3)', borderColor: 'var(--border)' }}>
-          ログアウト
+          <LogOut size={15} className="sidebar-logout-icon hidden shrink-0" strokeWidth={2} />
+          <span className="sidebar-logout-label">ログアウト</span>
         </button>
       </div>
     </aside>
