@@ -63,12 +63,16 @@ function TransactionDetailContent() {
   }
 
   const handleDelete = async () => {
-    if (!confirm('この取引を削除しますか？')) return
-    if (txn?.receipt_url) {
+    if (!txn) return
+    const { amount, type } = getAmountFromEntries(txn.journal_entries)
+    const typeLabel = type === 'income' ? '収入' : type === 'transfer' ? '振替' : '支出'
+    if (!confirm(`${txn.date}「${txn.description || '（内容なし）'}」（${typeLabel} ¥${amount.toLocaleString()}）を削除しますか？\n明細${txn.receipt_url ? 'とレシート画像' : ''}も一緒に消え、元に戻すことはできません。`)) return
+    const { error } = await supabase.from('transactions').delete().eq('id', id)
+    if (error) { alert('削除できませんでした。通信状態を確認して、もう一度お試しください。'); return }
+    if (txn.receipt_url) {
       const path = txn.receipt_url.split('/receipts/')[1]
       if (path) await supabase.storage.from('receipts').remove([path])
     }
-    await supabase.from('transactions').delete().eq('id', id)
     notifyDataChanged()
     router.push('/dashboard/transactions')
   }
@@ -111,10 +115,14 @@ function TransactionDetailContent() {
                 </p>
               </div>
 
-              {/* 借方・貸方ヘッダー */}
+              {/* 種別に合わせた見出し（内部的には借方・貸方） */}
               <div className="grid grid-cols-2 border-b" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg2)' }}>
-                <div className="px-3 py-1.5 text-xs font-medium" style={{ color: 'var(--text3)' }}>借方</div>
-                <div className="px-3 py-1.5 text-xs font-medium border-l" style={{ color: 'var(--text3)', borderColor: 'var(--border)' }}>貸方</div>
+                <div className="px-3 py-1.5 text-xs font-medium" style={{ color: 'var(--text3)' }}>
+                  {type === 'expense' ? '支出の科目' : type === 'income' ? '入金先・控除' : '入金先'}
+                </div>
+                <div className="px-3 py-1.5 text-xs font-medium border-l" style={{ color: 'var(--text3)', borderColor: 'var(--border)' }}>
+                  {type === 'expense' ? '支払い方法' : type === 'income' ? '収入の科目' : '出金元'}
+                </div>
               </div>
               <div style={{ backgroundColor: 'var(--bg2)' }}>
                 {(() => {
@@ -214,8 +222,11 @@ function TransactionDetailContent() {
         }}
           className="w-full rounded-2xl py-3 text-sm font-medium border flex items-center justify-center gap-1.5"
           style={{ borderColor: 'var(--border)', color: 'var(--text2)' }}>
-          <Copy size={14} />同じ内容でもう一度登録
+          <Copy size={14} />内容・金額・メモを引き継いで登録
         </button>
+        <p className="text-xs text-center -mt-2" style={{ color: 'var(--text3)' }}>
+          日付は今日になります。科目・支払い方法・明細の内訳・レシートは引き継がれないので、入力画面で選び直してください。
+        </p>
 
         <button onClick={handleDelete}
           className="w-full rounded-2xl py-3 text-sm font-medium border"

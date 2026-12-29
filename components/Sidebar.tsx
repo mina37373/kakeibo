@@ -20,7 +20,7 @@ const MENU_GROUPS = [
   {
     label: '分析・レポート',
     items: [
-      { icon: BarChart3, label: '集計グラフ', path: '/dashboard/analytics' },
+      { icon: BarChart3, label: '集計・グラフ', path: '/dashboard/analytics' },
       { icon: FileText, label: '月次レポート', path: '/dashboard/monthly-report' },
       { icon: Wallet, label: '予算管理', path: '/dashboard/budget' },
       { icon: TrendingUp, label: '投資管理', path: '/dashboard/investments' },

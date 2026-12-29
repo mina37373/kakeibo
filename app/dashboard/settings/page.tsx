@@ -44,8 +44,8 @@ function SortableItem({ id, children }: { id: string; children: (handle: React.R
 }
 
 const TYPE_CONFIG: Record<string, { label: string; color: string }> = {
-  expense: { label: '支出カテゴリ', color: '#ef4444' },
-  income:  { label: '収入カテゴリ', color: '#22c55e' },
+  expense: { label: '支出科目', color: '#ef4444' },
+  income:  { label: '収入科目', color: '#22c55e' },
 }
 
 export default function SettingsPage() {
@@ -146,7 +146,7 @@ export default function SettingsPage() {
       is_fixed: newAccountType === 'expense' ? newAccountCostType === '固定費' : false,
       is_deduction: newAccountType === 'expense' ? newAccountDeduction : false,
     })
-    if (error) { alert(`追加に失敗しました: ${error.message}`); return }
+    if (error) { alert('科目を追加できませんでした。通信状態を確認して、もう一度お試しください。'); return }
     setNewAccountName('')
     setNewAccountCostType('生活費')
     setNewAccountIncomeType('定期収入')
@@ -155,8 +155,14 @@ export default function SettingsPage() {
   }
 
   const deleteAccount = async (id: string) => {
-    if (!confirm('削除しますか？')) return
-    await supabase.from('accounts').delete().eq('id', id)
+    const target = accounts.find(a => a.id === id)
+    const name = target?.name ?? 'この科目'
+    if (!confirm(`科目「${name}」を削除しますか？\n\n・過去の取引で使われている科目は、削除できない場合があります（その場合、取引はそのまま残ります）。\n・削除できた場合、元に戻すことはできません。`)) return
+    const { error } = await supabase.from('accounts').delete().eq('id', id)
+    if (error) {
+      alert(`科目「${name}」を削除できませんでした。過去の取引で使われている科目は削除できないことがあります。`)
+      return
+    }
     fetchData()
   }
 
@@ -173,14 +179,14 @@ export default function SettingsPage() {
     if (target && target.name === name) return
     setAccounts(prev => prev.map(a => a.id === id ? { ...a, name } : a))
     const { error } = await supabase.from('accounts').update({ name }).eq('id', id)
-    if (error) { alert(`保存に失敗しました: ${error.message}`); fetchData() }
+    if (error) { alert('保存できませんでした。通信状態を確認して、もう一度お試しください。'); fetchData() }
   }
 
   const setAccountCostType = async (acc: Account, next: CostType) => {
     setAccounts(prev => prev.map(a => a.id === acc.id ? { ...a, cost_type: next, is_fixed: next === '固定費' } : a))
     const { error } = await supabase.from('accounts').update({ cost_type: next, is_fixed: next === '固定費' }).eq('id', acc.id)
     if (error) {
-      alert(`保存に失敗しました: ${error.message}`)
+      alert('保存できませんでした。通信状態を確認して、もう一度お試しください。')
       setAccounts(prev => prev.map(a => a.id === acc.id ? { ...a, cost_type: acc.cost_type, is_fixed: acc.is_fixed } : a))
     }
   }
@@ -189,7 +195,7 @@ export default function SettingsPage() {
     setAccounts(prev => prev.map(a => a.id === acc.id ? { ...a, income_type: next } : a))
     const { error } = await supabase.from('accounts').update({ income_type: next }).eq('id', acc.id)
     if (error) {
-      alert(`保存に失敗しました: ${error.message}`)
+      alert('保存できませんでした。通信状態を確認して、もう一度お試しください。')
       setAccounts(prev => prev.map(a => a.id === acc.id ? { ...a, income_type: acc.income_type } : a))
     }
   }
@@ -199,7 +205,7 @@ export default function SettingsPage() {
     setAccounts(prev => prev.map(a => a.id === acc.id ? { ...a, is_deduction: next } : a))
     const { error } = await supabase.from('accounts').update({ is_deduction: next }).eq('id', acc.id)
     if (error) {
-      alert(`保存に失敗しました: ${error.message}`)
+      alert('保存できませんでした。通信状態を確認して、もう一度お試しください。')
       setAccounts(prev => prev.map(a => a.id === acc.id ? { ...a, is_deduction: !next } : a))
     }
   }
@@ -210,7 +216,7 @@ export default function SettingsPage() {
     const accountType = (newPmKind === 'credit_card' || newPmKind === 'other_liability') ? 'liability' : 'asset'
     const { data: acc, error: accError } = await supabase
       .from('accounts').insert({ name: newPmName.trim(), type: accountType, display_order: 99, household_id: householdId }).select().single()
-    if (accError) { setPmError(`登録に失敗しました: ${accError.message}`); return }
+    if (accError) { setPmError('登録できませんでした。通信状態を確認して、もう一度お試しください。'); return }
     if (acc) {
       const { data: pm, error: pmInsertError } = await supabase.from('payment_methods').insert({
         name: newPmName.trim(), kind: newPmKind, account_id: acc.id, household_id: householdId,
@@ -219,12 +225,12 @@ export default function SettingsPage() {
       }).select().single()
       if (pmInsertError) {
         await supabase.from('accounts').delete().eq('id', acc.id)
-        setPmError(`登録に失敗しました: ${pmInsertError.message}`)
+        setPmError('登録できませんでした。通信状態を確認して、もう一度お試しください。')
         return
       }
       if (pm && newPmKind === 'credit_card' && newDebitPmId) {
         const { error: debitError } = await supabase.from('payment_methods').update({ debit_pm_id: newDebitPmId }).eq('id', pm.id)
-        if (debitError) setPmError(`引き落とし口座の設定に失敗しました: ${debitError.message}`)
+        if (debitError) setPmError('引き落とし口座を設定できませんでした。もう一度お試しください。')
       }
     }
     setNewPmName('')
@@ -233,9 +239,11 @@ export default function SettingsPage() {
   }
 
   const deletePaymentMethod = async (id: string, accountId: string) => {
-    if (!confirm('削除しますか？')) return
+    const target = paymentMethods.find(pm => pm.id === id)
+    const name = target?.name ?? 'この支払い方法'
+    if (!confirm(`「${name}」を削除しますか？\n\n・入力時の支払い方法の選択肢から消えます。\n・過去の取引で使われている場合、取引と科目はそのまま残ります。使われていない場合は、紐づく科目も一緒に削除されます。\n・削除すると元に戻すことはできません。`)) return
     const { error } = await supabase.from('payment_methods').delete().eq('id', id)
-    if (error) { setPmError(`削除に失敗しました: ${error.message}`); return }
+    if (error) { setPmError('削除できませんでした。過去の取引で使われている場合は削除できないことがあります。'); return }
     // 使用履歴（仕訳）が無い場合のみ、紐づく勘定科目も一緒に削除する
     // （履歴があるものを消すと過去の取引が壊れるので、未使用の科目が繰越残高などに残らないようにする範囲に留める）
     const { count } = await supabase.from('journal_entries').select('id', { count: 'exact', head: true }).eq('account_id', accountId)
@@ -273,17 +281,27 @@ export default function SettingsPage() {
   useEffect(() => { if (tab === 'opening') fetchOpeningBalances() }, [tab])
 
   const saveOpeningBalances = async () => {
+    if (!confirm('繰越残高を保存しますか？\n\n今登録されている繰越残高はすべて消えて、この画面の入力内容に置き換わります。空欄・0円の口座は繰越残高なしになります。')) return
     setOpeningSaving(true)
+    setOpeningSaved(false)
+    const fail = () => {
+      setOpeningSaving(false)
+      alert('繰越残高を保存できませんでした。一部だけ置き換わっている可能性があるので、この画面を開き直して内容を確認してください。')
+      fetchOpeningBalances()
+    }
     const { data: { session } } = await supabase.auth.getSession()
-    if (!session) return
+    if (!session) { setOpeningSaving(false); alert('ログイン状態を確認できませんでした。もう一度お試しください。'); return }
 
     // 既存の繰越仕訳をすべて削除してから再登録
-    const { data: oldTxns } = await supabase
+    const { data: oldTxns, error: oldError } = await supabase
       .from('transactions').select('id').eq('description', '繰越残高')
+    if (oldError) { fail(); return }
     if (oldTxns && oldTxns.length > 0) {
       const ids = oldTxns.map((t: any) => t.id)
-      await supabase.from('journal_entries').delete().in('transaction_id', ids)
-      await supabase.from('transactions').delete().in('id', ids)
+      const { error: delEntriesError } = await supabase.from('journal_entries').delete().in('transaction_id', ids)
+      if (delEntriesError) { fail(); return }
+      const { error: delTxnsError } = await supabase.from('transactions').delete().in('id', ids)
+      if (delTxnsError) { fail(); return }
     }
 
     // 金額が入力されている口座のみ登録
@@ -291,20 +309,20 @@ export default function SettingsPage() {
     for (const [accountId, amtStr] of Object.entries(openingBalances)) {
       const amt = Number(amtStr)
       if (!amt || amt <= 0) continue
-      const { data: txn } = await supabase.from('transactions')
+      const { data: txn, error: txnError } = await supabase.from('transactions')
         .insert({ date: '2000-01-01', description: '繰越残高', created_by: session.user.id, household_id: householdId })
         .select().single()
-      if (txn) {
-        const isLiability = liabilityIds.has(accountId)
-        await supabase.from('journal_entries').insert([
-          // 資産: 借方に入れる / 負債: 貸方に入れる（残高増加の方向）
-          {
-            transaction_id: txn.id, account_id: accountId,
-            debit_amount: isLiability ? 0 : amt,
-            credit_amount: isLiability ? amt : 0,
-          },
-        ])
-      }
+      if (txnError || !txn) { fail(); return }
+      const isLiability = liabilityIds.has(accountId)
+      const { error: entryError } = await supabase.from('journal_entries').insert([
+        // 資産: 借方に入れる / 負債: 貸方に入れる（残高増加の方向）
+        {
+          transaction_id: txn.id, account_id: accountId,
+          debit_amount: isLiability ? 0 : amt,
+          credit_amount: isLiability ? amt : 0,
+        },
+      ])
+      if (entryError) { fail(); return }
     }
     setOpeningSaving(false)
     notifyDataChanged()
@@ -719,7 +737,7 @@ export default function SettingsPage() {
                                         value={pm.debit_pm_id ?? ''}
                                         onChange={async e => {
                                           const { error } = await supabase.from('payment_methods').update({ debit_pm_id: e.target.value || null }).eq('id', pm.id)
-                                          if (error) setPmError(`引き落とし口座の設定に失敗しました: ${error.message}`)
+                                          if (error) setPmError('引き落とし口座を設定できませんでした。もう一度お試しください。')
                                           fetchData()
                                         }}
                                         className="mt-1 w-full rounded-lg border px-2 py-1 text-xs outline-none"
@@ -775,7 +793,7 @@ export default function SettingsPage() {
         {tab === 'opening' && (
           <div className="flex flex-col gap-4">
             <div className="rounded-2xl border p-4" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
-              <p className="text-xs" style={{ color: 'var(--text3)' }}>アプリ使い始め時点の各口座の残高を入力してください。資産画面の残高に反映されます。</p>
+              <p className="text-xs" style={{ color: 'var(--text3)' }}>アプリ使い始め時点の各口座の残高を入力してください。資産画面の残高に反映されます。保存すると、今登録されている繰越残高はすべてこの画面の入力内容に置き換わります（空欄・0円の口座は繰越残高なしになります）。</p>
             </div>
 
             {/* 資産口座 */}

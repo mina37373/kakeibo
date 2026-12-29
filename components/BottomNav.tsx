@@ -9,13 +9,13 @@ const TABS = [
   { icon: Plus, label: '入力', path: '/dashboard/new/receipt' },
   { icon: Receipt, label: '取引履歴', path: '/dashboard/transactions' },
   { icon: PieChart, label: '資産・収支', path: '/dashboard/pl' },
-  { icon: BarChart3, label: 'レポート', path: '/dashboard/analytics' },
+  { icon: BarChart3, label: '集計・グラフ', path: '/dashboard/analytics' },
 ] as const
 
 const INPUT_MENU = [
   { icon: ScanText, label: '仕訳入力', path: '/dashboard/new/receipt' },
-  { icon: RefreshCw, label: '定期支払を入力', path: '/dashboard/recurring' },
-  { icon: CreditCard, label: 'クレカ引き落としを入力', path: '/dashboard/credit-payment' },
+  { icon: RefreshCw, label: '定期支払い', path: '/dashboard/recurring' },
+  { icon: CreditCard, label: 'クレカ引き落とし', path: '/dashboard/credit-payment' },
 ] as const
 
 export function BottomNav() {

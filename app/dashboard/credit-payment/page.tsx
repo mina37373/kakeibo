@@ -105,7 +105,7 @@ function rollToBusinessDay(date: Date): Date {
   return d
 }
 
-// 直近の引き落とし予定日（今日以降で最も近いpaymentDay）。引き落とし処理をして未払いが減れば、
+// 直近の引き落とし予定日（今日以降で最も近いpaymentDay）。家計簿に記録して未払いが減れば、
 // 今日の日付が締め日を過ぎている場合は自動的に翌月分の日付になる
 function getNextPaymentDate(paymentDay: number) {
   const today = new Date()
@@ -239,7 +239,7 @@ function CardCycleInfo({ pending, open, card, pendingCycleBalances, openCycleBal
         >
           <div className="flex items-center justify-between mb-1">
             <span className="text-xs font-semibold flex items-center gap-1" style={{ color: pendingAmt > 0 ? '#f87171' : 'var(--text3)' }}>
-              <Bell size={13} />引き落とし予定（{pending.periodLabel}）
+              <Bell size={13} />次回引き落とし予定（締まっている未払い分）
               {pendingAmt > 0 && <span className="text-[10px]">{pendingExpanded ? '▲' : '▼'}</span>}
             </span>
             <span className="text-base font-bold" style={{ color: pendingAmt > 0 ? '#f87171' : 'var(--text3)' }}>
@@ -247,7 +247,7 @@ function CardCycleInfo({ pending, open, card, pendingCycleBalances, openCycleBal
             </span>
           </div>
           <span className="text-xs" style={{ color: 'var(--text3)' }}>
-            → {pending.paymentLabel}
+            対象期間：{pending.periodLabel}の利用分 → {pending.paymentLabel}に引き落とし予定
           </span>
           {carryOverAmt > 0 && (
             <p className="text-xs mt-1" style={{ color: '#92400e' }}>
@@ -260,14 +260,17 @@ function CardCycleInfo({ pending, open, card, pendingCycleBalances, openCycleBal
       <div className="rounded-xl border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
         <div
           onClick={openAmt !== 0 ? onToggleOpen : undefined}
-          className="p-3 flex justify-between items-center"
+          className="p-3"
           style={{ cursor: openAmt !== 0 ? 'pointer' : 'default' }}
         >
-          <span className="text-xs flex items-center gap-1" style={{ color: 'var(--text3)' }}>
-            今サイクル（{open.periodLabel}）
-            {openAmt !== 0 && <span className="text-[10px]">{openExpanded ? '▲' : '▼'}</span>}
-          </span>
-          <span className="text-sm font-medium" style={{ color: 'var(--text2)' }}>¥{openAmt.toLocaleString()}</span>
+          <div className="flex justify-between items-center">
+            <span className="text-xs flex items-center gap-1" style={{ color: 'var(--text3)' }}>
+              まだ締まっていない利用分（{open.periodLabel}）
+              {openAmt !== 0 && <span className="text-[10px]">{openExpanded ? '▲' : '▼'}</span>}
+            </span>
+            <span className="text-sm font-medium" style={{ color: 'var(--text2)' }}>¥{openAmt.toLocaleString()}</span>
+          </div>
+          <span className="text-xs" style={{ color: 'var(--text3)' }}>→ {open.paymentLabel}に引き落とし予定</span>
         </div>
         {openExpanded && <DetailList details={openDetails} detailLoading={openDetailLoading} onDetailClick={onDetailClick} />}
       </div>
@@ -298,8 +301,11 @@ function CreditPaymentContent() {
   const [amount, setAmount] = useState('')
   const [date, setDate] = useState('')
   const [loading, setLoading] = useState(false)
-  const [success, setSuccess] = useState(false)
-  // キーは `${cardId}:pending` / `${cardId}:open` の形式（同じカードでも引き落とし予定と今サイクルを別々に開閉できるように）
+  const [success, setSuccess] = useState<{ cardName: string; amount: number; date: string } | null>(null)
+  const [formError, setFormError] = useState('')
+  // 同じカード・同じ引き落とし日で既に家計簿に記録済みの金額（未来日分は未払い表示に反映されないため見落としやすい）
+  const [duplicateAmount, setDuplicateAmount] = useState<number | null>(null)
+  // キーは `${cardId}:pending` / `${cardId}:open` の形式（同じカードでも次回引き落とし予定とまだ締まっていない利用分を別々に開閉できるように）
   const [expandedKey, setExpandedKey] = useState<string | null>(null)
   const [detailsByKey, setDetailsByKey] = useState<Record<string, PendingDetail[]>>({})
   const [detailLoadingKey, setDetailLoadingKey] = useState<string | null>(null)
@@ -347,7 +353,7 @@ function CreditPaymentContent() {
     })
   }, [router])
 
-  // 引き落とし処理フォームでカードを選ぶと、金額・引き落とし日・引き落とし口座を自動セットする
+  // 記録フォームでカードを選ぶと、金額・引き落とし日・引き落とし口座を自動セットする
   const selectCard = (cardId: string) => {
     setSelectedCardId(cardId)
     const card = cards.find(c => c.id === cardId)
@@ -363,7 +369,7 @@ function CreditPaymentContent() {
     if (card?.debit_pm_id) setSelectedBankPmId(card.debit_pm_id)
   }
 
-  // ホーム画面の通知から ?card=<id> 付きで来た場合、そのカードを引き落とし処理フォームに自動セットし、
+  // ホーム画面の通知から ?card=<id> 付きで来た場合、そのカードを記録フォームに自動セットし、
   // 明細も自動で開いてすぐ登録できるようにする
   // （残高計算（dataReady）が終わる前に実行すると金額が0円で入ってしまうため、両方揃うまで待つ）
   const [autoExpanded, setAutoExpanded] = useState(false)
@@ -456,30 +462,64 @@ function CreditPaymentContent() {
   const cycle = selectedCard?.closing_day && selectedCard?.payment_day
     ? getPendingCycle(selectedCard.closing_day, selectedCard.payment_day) : null
 
+  // 同じカードの引き落としが同じ日付で既に記録されているか調べる。
+  // 判定は「そのカード科目への借方（未払いの減少）＋摘要に『引き落とし』を含む」で行う
+  // （この画面で記録したものと、同じ摘要で手入力したものが対象。摘要を変えた手入力は拾えない）
+  const checkDuplicate = async (card: CreditCard, dateStr: string): Promise<number | null> => {
+    if (!card.account_id || !dateStr) return null
+    const { data } = await supabase
+      .from('journal_entries')
+      .select('debit_amount, transactions!inner(date, description)')
+      .eq('account_id', card.account_id)
+      .eq('transactions.date', dateStr)
+      .gt('debit_amount', 0)
+    const found = (data ?? []).filter((e: any) => (e.transactions?.description ?? '').includes('引き落とし'))
+    if (found.length === 0) return null
+    return found.reduce((sum: number, e: any) => sum + (e.debit_amount ?? 0), 0)
+  }
+
+  useEffect(() => {
+    if (!selectedCard || !date) { setDuplicateAmount(null); return }
+    let cancelled = false
+    checkDuplicate(selectedCard, date).then(amt => { if (!cancelled) setDuplicateAmount(amt) })
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedCardId, date, success])
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!selectedCard || !selectedBankPm || !amount) return
+    if (!selectedCard || !selectedBankPm || !amount || !date) return
+    setFormError('')
     setLoading(true)
+    try {
+      // 送信直前にもう一度確認する（表示中の警告を見落とした場合の二重登録防止）
+      const dup = await checkDuplicate(selectedCard, date)
+      if (dup !== null) {
+        const ok = confirm(`${selectedCard.name}の引き落としは、${date}分として既に ¥${dup.toLocaleString()} が家計簿に記録されています。このまま記録すると二重登録になります。それでも記録しますか？`)
+        if (!ok) return
+      }
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session) { setFormError('ログインが切れているようです。ログインし直してください。'); return }
 
-    const { data: { session } } = await supabase.auth.getSession()
-    if (!session) return
+      const payAmt = Number(amount)
+      const { data: txn, error: txnError } = await supabase.from('transactions')
+        .insert({ date, description: `${selectedCard.name} 引き落とし`, created_by: session.user.id, household_id: householdId })
+        .select().single()
+      if (txnError || !txn) { setFormError('記録できませんでした。通信状況を確認して、もう一度お試しください。'); return }
 
-    const payAmt = Number(amount)
-    const { data: txn } = await supabase.from('transactions')
-      .insert({ date, description: `${selectedCard.name} 引き落とし`, created_by: session.user.id, household_id: householdId })
-      .select().single()
-
-    if (txn) {
-      await supabase.from('journal_entries').insert([
+      const { error: entryError } = await supabase.from('journal_entries').insert([
         { transaction_id: txn.id, account_id: selectedCard.account_id, debit_amount: payAmt, credit_amount: 0 },
         { transaction_id: txn.id, account_id: selectedBankPm.account_id, debit_amount: 0, credit_amount: payAmt },
       ])
-      setSuccess(true)
+      if (entryError) { setFormError('記録が途中で失敗しました。取引履歴を確認してください。'); fetchData(); return }
+
+      setSuccess({ cardName: selectedCard.name, amount: payAmt, date })
       setAmount('')
       fetchData()
       notifyDataChanged()
+    } finally {
+      setLoading(false)
     }
-    setLoading(false)
   }
 
   return (
@@ -489,19 +529,33 @@ function CreditPaymentContent() {
 
         {success && (
           <div className="rounded-2xl border p-4 text-center" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--accent)' }}>
-            <p className="font-medium" style={{ color: 'var(--accent)' }}>✓ 引き落とし仕訳を登録しました</p>
-            <button onClick={() => setSuccess(false)} className="text-xs mt-1" style={{ color: 'var(--text3)' }}>閉じる</button>
+            <p className="font-medium" style={{ color: 'var(--accent)' }}>✓ {success.cardName} ¥{success.amount.toLocaleString()} を家計簿に記録しました</p>
+            <p className="text-xs mt-1" style={{ color: 'var(--text3)' }}>
+              {success.date > toDateStr(new Date())
+                ? `${success.date}までは未払い表示のままです（その日になると未払いから差し引かれます）。同じ分をもう一度記録しないでください。`
+                : '未払い合計から差し引かれました。'}
+            </p>
+            <button onClick={() => setSuccess(null)} className="text-xs mt-1" style={{ color: 'var(--text3)' }}>閉じる</button>
           </div>
         )}
 
-        {/* 引き落とし処理フォーム */}
+        {/* クレカ引き落としを家計簿に記録するフォーム */}
         {cards.length > 0 && (
           <form onSubmit={handleSubmit} className="rounded-2xl border p-4 flex flex-col gap-4 md:max-w-lg md:mx-auto w-full"
             style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
-            <p className="text-xs font-medium" style={{ color: 'var(--text2)' }}>引き落とし処理</p>
+            <div>
+              <p className="text-xs font-medium" style={{ color: 'var(--text2)' }}>クレカ引き落としを家計簿に記録する</p>
+              <p className="text-xs mt-1" style={{ color: 'var(--text3)' }}>実際に銀行から引き落とす操作ではありません。引き落としの予定・結果を家計簿に記録するだけです。</p>
+            </div>
+            {formError && <p className="text-xs rounded-xl border px-3 py-2" style={{ color: '#ef4444', borderColor: '#ef4444' }}>{formError}</p>}
+            {duplicateAmount !== null && (
+              <p className="text-xs rounded-xl border px-3 py-2" style={{ color: '#92400e', borderColor: '#f59e0b', backgroundColor: '#fef3c7' }}>
+                ⚠ このカード・この引き落とし日分は、既に ¥{duplicateAmount.toLocaleString()} が家計簿に記録されています。二重登録にならないよう確認してください。
+              </p>
+            )}
 
             <div>
-              <label className="block text-xs mb-1.5" style={{ color: 'var(--text3)' }}>クレジットカード</label>
+              <label className="block text-xs mb-1.5" style={{ color: 'var(--text3)' }}>クレジットカード <span style={{ color: '#ef4444' }}>*必須</span></label>
               <select value={selectedCardId} onChange={e => selectCard(e.target.value)}
                 className="w-full rounded-xl border px-3 py-2.5 text-sm outline-none"
                 style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: 'var(--text)' }}>
@@ -518,14 +572,14 @@ function CreditPaymentContent() {
             )}
 
             <div>
-              <label className="block text-xs mb-1.5" style={{ color: 'var(--text3)' }}>引き落とし日</label>
+              <label className="block text-xs mb-1.5" style={{ color: 'var(--text3)' }}>引き落とし日 <span style={{ color: '#ef4444' }}>*必須</span></label>
               <input type="date" value={date} onChange={e => setDate(e.target.value)}
                 className="w-full min-w-0 rounded-xl border px-3 py-2.5 text-sm outline-none"
                 style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: 'var(--text)', boxSizing: 'border-box' }} />
             </div>
 
             <div>
-              <label className="block text-xs mb-1.5" style={{ color: 'var(--text3)' }}>引き落とし口座</label>
+              <label className="block text-xs mb-1.5" style={{ color: 'var(--text3)' }}>引き落とし口座 <span style={{ color: '#ef4444' }}>*必須</span></label>
               <select value={selectedBankPmId} onChange={e => setSelectedBankPmId(e.target.value)}
                 className="w-full rounded-xl border px-3 py-2.5 text-sm outline-none"
                 style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: 'var(--text)' }}>
@@ -535,7 +589,7 @@ function CreditPaymentContent() {
             </div>
 
             <div>
-              <label className="block text-xs mb-1.5" style={{ color: 'var(--text3)' }}>金額</label>
+              <label className="block text-xs mb-1.5" style={{ color: 'var(--text3)' }}>金額 <span style={{ color: '#ef4444' }}>*必須</span></label>
               <div className="flex items-center gap-2 rounded-xl border px-3 py-2.5"
                 style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)' }}>
                 <span style={{ color: 'var(--text3)' }}>¥</span>
@@ -545,10 +599,10 @@ function CreditPaymentContent() {
               </div>
             </div>
 
-            <button type="submit" disabled={loading || !selectedCardId || !selectedBankPmId || !amount}
+            <button type="submit" disabled={loading || !selectedCardId || !selectedBankPmId || !amount || !date}
               className="w-full text-white rounded-2xl py-4 text-sm font-bold disabled:opacity-40"
               style={{ backgroundColor: 'var(--accent)' }}>
-              {loading ? '処理中...' : '引き落とし仕訳を登録'}
+              {loading ? '記録中...' : '家計簿に記録する'}
             </button>
           </form>
         )}
@@ -570,8 +624,9 @@ function CreditPaymentContent() {
                   <p className="font-medium text-sm flex items-center gap-1.5" style={{ color: 'var(--text)' }}><CreditCardIcon size={15} />{card.name}</p>
                   {debitBankName && <p className="text-xs flex items-center gap-1" style={{ color: 'var(--text3)' }}><Landmark size={11} />{debitBankName}</p>}
                 </div>
-                <span className="text-lg font-bold" style={{ color: 'var(--text)' }}>
-                  ¥{(balances[card.id] ?? 0).toLocaleString()}
+                <span className="text-right shrink-0">
+                  <span className="block text-[10px]" style={{ color: 'var(--text3)' }}>未払い合計</span>
+                  <span className="text-lg font-bold" style={{ color: 'var(--text)' }}>¥{(balances[card.id] ?? 0).toLocaleString()}</span>
                 </span>
               </div>
               {/* 引き落とし予定は繰り越し分も合算して表示しているため、明細も直近1サイクルだけでなく

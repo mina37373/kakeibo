@@ -264,12 +264,12 @@ function NewTransactionForm() {
     if (!amount) { setError('金額を入力してください'); return }
     setLoading(true); setError('')
     const { error: txnError } = await supabase.from('transactions').update({ date, description, memo }).eq('id', editId)
-    if (txnError) { setError(`保存に失敗しました: ${txnError.message}`); setLoading(false); return }
+    if (txnError) { console.error(txnError); setError('保存に失敗しました。通信状況を確認して、もう一度お試しください。'); setLoading(false); return }
     const { error: entryError } = await supabase.from('journal_entries').update({
       debit_amount: openingEntry.isLiability ? 0 : Number(amount),
       credit_amount: openingEntry.isLiability ? Number(amount) : 0,
     }).eq('id', openingEntry.id)
-    if (entryError) { setError(`保存に失敗しました: ${entryError.message}`); setLoading(false); return }
+    if (entryError) { console.error(entryError); setError('保存に失敗しました。通信状況を確認して、もう一度お試しください。'); setLoading(false); return }
     notifyDataChanged()
     router.push(`/dashboard/transactions/${editId}${fromQuery}`)
     setLoading(false)
@@ -290,20 +290,20 @@ function NewTransactionForm() {
     setLoading(true); setError('')
 
     const { data: { session } } = await supabase.auth.getSession()
-    if (!session) return
+    if (!session) { setError('ログイン状態を確認できませんでした。ページを読み直してから、もう一度お試しください。'); setLoading(false); return }
 
     const desc = description || (type === 'transfer' ? '振替' : '')
 
     let txnId: string
     if (editId) {
       const { error: updateError } = await supabase.from('transactions').update({ date, description: desc, memo }).eq('id', editId)
-      if (updateError) { setError(`保存に失敗しました: ${updateError.message}`); setLoading(false); return }
+      if (updateError) { console.error(updateError); setError('保存に失敗しました。通信状況を確認して、もう一度お試しください。'); setLoading(false); return }
       await supabase.from('journal_entries').delete().eq('transaction_id', editId)
       txnId = editId
     } else {
       const { data: txn, error: txnError } = await supabase
         .from('transactions').insert({ date, description: desc, memo, created_by: session.user.id, household_id: householdId }).select().single()
-      if (txnError || !txn) { setError('登録に失敗しました'); setLoading(false); return }
+      if (txnError || !txn) { console.error(txnError); setError('登録に失敗しました。通信状況を確認して、もう一度お試しください。'); setLoading(false); return }
       txnId = txn.id
     }
 
@@ -328,7 +328,7 @@ function NewTransactionForm() {
       )
     }
     const { error: entriesError } = await supabase.from('journal_entries').insert(entries)
-    if (entriesError) { setError(`登録に失敗しました: ${entriesError.message}`); setLoading(false); return }
+    if (entriesError) { console.error(entriesError); setError('登録に失敗しました。通信状況を確認して、もう一度お試しください。'); setLoading(false); return }
 
     if (receiptFile) {
       const ext = receiptFile.name.split('.').pop()
@@ -361,13 +361,13 @@ function NewTransactionForm() {
                 <p className="text-sm" style={{ color: 'var(--text)' }}>{openingEntry.accountName}（{openingEntry.isLiability ? '負債' : '資産'}）</p>
               </div>
               <div>
-                <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>日付</label>
+                <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>日付<span className="ml-1 text-[10px] font-bold" style={{ color: '#f87171' }}>必須</span></label>
                 <input type="date" value={date} onChange={e => setDate(e.target.value)} required
                   className="w-full min-w-0 rounded-xl border px-3 py-3 text-sm outline-none"
                   style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: 'var(--text)', boxSizing: 'border-box', maxWidth: '100%', WebkitAppearance: 'none', appearance: 'none' }} />
               </div>
               <div>
-                <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>金額</label>
+                <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>金額<span className="ml-1 text-[10px] font-bold" style={{ color: '#f87171' }}>必須</span></label>
                 <div className="flex items-center gap-2 rounded-xl border px-4 py-3"
                   style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)' }}>
                   <span style={{ color: 'var(--text3)' }}>¥</span>
@@ -381,7 +381,7 @@ function NewTransactionForm() {
               <button type="submit" disabled={loading}
                 className="w-full text-white rounded-2xl py-4 text-sm font-bold disabled:opacity-50 active:scale-[0.99] transition"
                 style={{ backgroundColor: 'var(--accent)' }}>
-                {loading ? '保存中...' : '変更を保存'}
+                {loading ? '保存中...' : '変更を保存する'}
               </button>
             </div>
           </form>
@@ -392,7 +392,7 @@ function NewTransactionForm() {
 
   return (
     <Page>
-      <Header title={editId ? '取引を編集' : '収支を入力'} backPath={editId ? `/dashboard/transactions/${editId}${fromQuery}` : '/dashboard'} />
+      <Header title={editId ? '取引を編集' : '1件だけ入力'} backPath={editId ? `/dashboard/transactions/${editId}${fromQuery}` : '/dashboard'} />
       <main className="max-w-lg mx-auto p-4">
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
 
@@ -409,13 +409,13 @@ function NewTransactionForm() {
 
           <div className="rounded-2xl border p-4 flex flex-col gap-4" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
             <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>日付</label>
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>日付<span className="ml-1 text-[10px] font-bold" style={{ color: '#f87171' }}>必須</span></label>
               <input type="date" value={date} onChange={e => setDate(e.target.value)} required
                 className="w-full min-w-0 rounded-xl border px-3 py-3 text-sm outline-none"
                 style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: 'var(--text)', boxSizing: 'border-box', maxWidth: '100%', WebkitAppearance: 'none', appearance: 'none' }} />
             </div>
             <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>金額</label>
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>金額<span className="ml-1 text-[10px] font-bold" style={{ color: '#f87171' }}>必須</span></label>
               <div className="flex items-center gap-2 rounded-xl border px-4 py-3"
                 style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)' }}>
                 <span style={{ color: 'var(--text3)' }}>¥</span>
@@ -425,7 +425,7 @@ function NewTransactionForm() {
             </div>
             <div className="relative">
               <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>
-                {type === 'expense' ? 'お店' : type === 'income' ? '収入元' : '摘要'}
+                {type === 'expense' ? 'お店' : type === 'income' ? '収入元' : '摘要'}<span className="ml-1 text-[10px]" style={{ color: 'var(--text3)' }}>任意</span>
               </label>
               <input type="text" inputMode="text" lang="ja" value={description}
                 onChange={e => { setDescription(e.target.value); fetchSuggestions(e.target.value); setShowSuggestions(true); suggestCategory(e.target.value) }}
@@ -450,7 +450,7 @@ function NewTransactionForm() {
             </div>
             <div>
               <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>
-                {type === 'expense' ? '内容' : type === 'income' ? '内容' : 'メモ'}
+                {type === 'expense' ? '内容' : type === 'income' ? '内容' : 'メモ'}<span className="ml-1 text-[10px]" style={{ color: 'var(--text3)' }}>任意</span>
               </label>
               <input type="text" inputMode="text" lang="ja" value={memo} onChange={e => setMemo(e.target.value)}
                 placeholder={type === 'expense' ? '例: 食料品、日用品' : type === 'income' ? '例: 給料、ボーナス' : ''}
@@ -463,7 +463,7 @@ function NewTransactionForm() {
           {type === 'transfer' ? (
             <div className="rounded-2xl border p-4 flex flex-col gap-4" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
               <div>
-                <label className="block text-xs font-medium mb-2" style={{ color: 'var(--text3)' }}>振替元（出る口座）</label>
+                <label className="block text-xs font-medium mb-2" style={{ color: 'var(--text3)' }}>振替元（出る口座）<span className="ml-1 text-[10px] font-bold" style={{ color: '#f87171' }}>必須</span></label>
                 <div className="grid grid-cols-2 gap-2">
                   {assetAccounts.map(acc => (
                     <button key={acc.id} type="button" onClick={() => setAccountId(acc.id)}
@@ -479,7 +479,7 @@ function NewTransactionForm() {
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-medium mb-2" style={{ color: 'var(--text3)' }}>振替先（入る口座）</label>
+                <label className="block text-xs font-medium mb-2" style={{ color: 'var(--text3)' }}>振替先（入る口座）<span className="ml-1 text-[10px] font-bold" style={{ color: '#f87171' }}>必須</span></label>
                 <div className="grid grid-cols-2 gap-2">
                   {assetAccounts.map(acc => (
                     <button key={acc.id} type="button" onClick={() => setToAccountId(acc.id)}
@@ -505,7 +505,7 @@ function NewTransactionForm() {
           ) : (
             <div className="rounded-2xl border p-4 flex flex-col gap-4" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
               <div>
-                <label className="block text-xs font-medium mb-2" style={{ color: 'var(--text3)' }}>カテゴリ</label>
+                <label className="block text-xs font-medium mb-2" style={{ color: 'var(--text3)' }}>カテゴリ<span className="ml-1 text-[10px] font-bold" style={{ color: '#f87171' }}>必須</span></label>
                 {filteredAccounts.length === 0 ? (
                   <p className="text-sm" style={{ color: 'var(--text3)' }}>設定からカテゴリを追加してください</p>
                 ) : (
@@ -527,7 +527,7 @@ function NewTransactionForm() {
 
               {(type === 'expense' || type === 'income') && (
                 <div>
-                  <label className="block text-xs font-medium mb-2" style={{ color: 'var(--text3)' }}>{type === 'expense' ? '支払い方法' : '入金先'}</label>
+                  <label className="block text-xs font-medium mb-2" style={{ color: 'var(--text3)' }}>{type === 'expense' ? '支払い方法' : '入金先'}<span className="ml-1 text-[10px] font-bold" style={{ color: '#f87171' }}>必須</span></label>
                   <div className="grid grid-cols-2 gap-2">
                     {paymentMethods.filter(pm => type === 'income' ? pm.kind !== 'credit_card' : true).map(pm => (
                       <button key={pm.id} type="button" onClick={() => setPaymentMethodId(pm.id)}
@@ -555,7 +555,7 @@ function NewTransactionForm() {
                 <div className="flex flex-col gap-3">
                   <div className="relative">
                     <img src={receiptPreview} alt="レシート" className="w-full rounded-xl object-cover max-h-48" />
-                    <button type="button" onClick={() => { setReceiptFile(null); setReceiptPreview(null); setOcrResult(null) }}
+                    <button type="button" aria-label="写真を削除" title="写真を削除" onClick={() => { setReceiptFile(null); setReceiptPreview(null); setOcrResult(null) }}
                       className="absolute top-2 right-2 bg-black bg-opacity-50 text-white rounded-full w-7 h-7 flex items-center justify-center text-xs">✕</button>
                   </div>
                   <button type="button" onClick={runOCR} disabled={ocrLoading}
@@ -563,6 +563,7 @@ function NewTransactionForm() {
                     style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--accent)', color: 'var(--accent)' }}>
                     <ScanText size={15} />{ocrLoading ? '読み取り中...' : 'OCRで自動入力'}
                   </button>
+                  <p className="text-[11px]" style={{ color: 'var(--text3)' }}>OCRで自動入力すると、金額・日付・お店は読み取り結果に置き換わります（見つかった分だけ）。</p>
                   {ocrResult && (
                     <p className="text-xs px-1 flex items-center gap-1" style={{ color: 'var(--text3)' }}>
                       {ocrResult === '読み取りに失敗しました' ? <AlertTriangle size={12} /> : null}
@@ -591,7 +592,7 @@ function NewTransactionForm() {
             <button type="submit" disabled={loading}
               className="w-full text-white rounded-2xl py-4 text-sm font-bold disabled:opacity-50 active:scale-[0.99] transition"
               style={{ backgroundColor: 'var(--accent)' }}>
-              {loading ? '保存中...' : editId ? '変更を保存' : '登録する'}
+              {loading ? '保存中...' : editId ? '変更を保存する' : '登録する'}
             </button>
           </div>
         </form>
