@@ -9,7 +9,7 @@ const MENU_GROUPS = [
   {
     label: '入力・確認',
     items: [
-      { icon: Plus, label: '収支を入力', path: '/dashboard/new/receipt', accent: true },
+      { icon: Plus, label: '仕訳入力', path: '/dashboard/new/receipt', accent: true },
       { icon: Receipt, label: '取引履歴', path: '/dashboard/transactions' },
       { icon: PieChart, label: '資産・収支', path: '/dashboard/pl' },
       { icon: CreditCard, label: 'クレカ', path: '/dashboard/credit-payment' },
@@ -76,10 +76,10 @@ export function Sidebar() {
 
       {/* メインCTA */}
       <div className="sidebar-cta-wrap px-4 mb-2">
-        <button onClick={() => router.push('/dashboard/new/receipt')} title="収支を入力" aria-label="収支を入力"
+        <button onClick={() => router.push('/dashboard/new/receipt')} title="仕訳入力" aria-label="仕訳入力"
           className="sidebar-cta w-full rounded-xl min-h-[48px] py-3 text-sm font-bold flex items-center justify-center gap-1.5 transition-opacity hover:opacity-90"
           style={{ backgroundColor: 'var(--accent)', color: '#fff' }}>
-          <Plus size={16} strokeWidth={2.5} /><span className="sidebar-cta-label">収支を入力</span>
+          <Plus size={16} strokeWidth={2.5} /><span className="sidebar-cta-label">仕訳入力</span>
         </button>
       </div>
 
