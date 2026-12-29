@@ -23,7 +23,22 @@ const TYPE_COLOR: Record<'expense' | 'income' | 'transfer', string> = {
   expense: '#ef4444', income: '#22c55e', transfer: '#64748b',
 }
 const TYPE_LABEL: Record<'expense' | 'income' | 'transfer', string> = {
-  expense: '支', income: '収', transfer: '振',
+  expense: '支出', income: '収入', transfer: '振替',
+}
+
+// 借方／貸方をそのまま出さず、種別に合わせた言い方にする
+const plainAccountsLabel = (g: FlatGroup) => {
+  if (g.type === 'expense') {
+    const category = g.debitAccount || '（複数科目）'
+    return g.creditAccount ? `${category}・${g.creditAccount}払い` : category
+  }
+  if (g.type === 'income') {
+    const source = g.creditAccount || '（複数科目）'
+    return g.debitAccount ? `${source} → ${g.debitAccount}` : source
+  }
+  const from = g.creditAccount || '（複数）'
+  const to = g.debitAccount || '（複数）'
+  return `${from} → ${to}`
 }
 
 export default function TransactionsPage() {
@@ -176,7 +191,7 @@ export default function TransactionsPage() {
 
   const handleExportCSV = () => {
     const isPayment = (e: any) => e.accounts?.type === 'asset' || e.accounts?.type === 'liability'
-    const rows: string[][] = [['日付', '内容', '種別', 'カテゴリ', '金額', 'メモ']]
+    const rows: string[][] = [['日付', '内容', '種別', '科目', '金額', 'メモ']]
     transactions.forEach((txn: any) => {
       const expEntries = (txn.journal_entries ?? []).filter((e: any) => e.accounts?.type === 'expense' && e.debit_amount !== 0)
       const incEntries = (txn.journal_entries ?? []).filter((e: any) => e.accounts?.type === 'income' && e.credit_amount > 0)
@@ -237,7 +252,7 @@ export default function TransactionsPage() {
           <input
             type="text" value={query}
             onChange={e => setQuery(e.target.value)}
-            placeholder="お店・内容で検索..."
+            placeholder="内容・メモで検索..."
             className="flex-1 bg-transparent outline-none text-sm placeholder:opacity-40"
             style={{ color: 'var(--text)' }}
           />
@@ -261,8 +276,10 @@ export default function TransactionsPage() {
           ))}
         </div>
 
-        {searching && (
-          <p className="text-xs px-1" style={{ color: 'var(--text3)' }}>「{query}」の検索結果 {loading ? '...' : `${filtered.length}件`}</p>
+        {searching ? (
+          <p className="text-xs px-1" style={{ color: 'var(--text3)' }}>「{query}」の検索結果 {loading ? '...' : `${filtered.length}件`}（期間の指定にかかわらず全期間から、内容・メモに含まれるものを新しい順に最大100件まで表示。科目名・明細のメモは検索対象外です）</p>
+        ) : (
+          <p className="text-xs px-1" style={{ color: 'var(--text3)' }}>CSVには、検索中は検索結果（最大100件）、それ以外は表示中の期間の取引が出力されます（支出・収入・振替の絞り込みはCSVには反映されません）。</p>
         )}
 
         {loading ? (
@@ -300,7 +317,7 @@ export default function TransactionsPage() {
                                 onClick={() => isMulti ? setExpandedKey(isOpen ? null : g.key) : router.push(`/dashboard/transactions/${g.txns[0].id}`)}
                                 className="px-4 py-3 flex items-center gap-3 cursor-pointer transition-opacity active:opacity-70"
                               >
-                                <div className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0"
+                                <div className="px-2 h-7 rounded-full flex items-center justify-center text-[11px] font-bold shrink-0"
                                   style={{ backgroundColor: TYPE_COLOR[g.type], color: '#fff' }}>
                                   {TYPE_LABEL[g.type]}
                                 </div>
@@ -311,7 +328,7 @@ export default function TransactionsPage() {
                                   </p>
                                   {(g.debitAccount || g.creditAccount) && (
                                     <p className="text-xs truncate" style={{ color: 'var(--text3)' }}>
-                                      借方 {g.debitAccount || '（複数）'} ／ 貸方 {g.creditAccount || '（複数）'}
+                                      {plainAccountsLabel(g)}
                                     </p>
                                   )}
                                 </div>
@@ -365,7 +382,7 @@ export default function TransactionsPage() {
                 </colgroup>
                 <thead>
                   <tr style={{ backgroundColor: 'var(--bg3)' }}>
-                    {['日付', '借方科目', '借方金額', '摘要', '貸方科目', '貸方金額'].map((h, i) => (
+                    {['日付', '借方科目', '借方金額', '内容', '貸方科目', '貸方金額'].map((h, i) => (
                       <th key={h} className={`text-[11px] font-medium px-3 py-2.5 border-b-2 text-center ${i > 0 ? 'border-l' : ''}`}
                         style={{ borderColor: 'var(--border)', color: 'var(--text3)' }}>{h}</th>
                     ))}

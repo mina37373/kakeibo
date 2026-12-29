@@ -10,6 +10,7 @@ import { CalendarWidget } from '@/components/CalendarWidget'
 import { CreditCardSummaryList } from '@/components/CreditCardSummary'
 import { DATA_CHANGED_EVENT } from '@/lib/events'
 import { monthEndStr } from '@/lib/date'
+import { fetchAllRows } from '@/lib/fetchAll'
 
 type RecurringAlert = { id: string; name: string; amount: number; day_of_month: number; daysUntil: number; kind: 'recurring' | 'credit'; bankName?: string }
 type CreditAlert = { id: string; name: string; paymentDay: number; daysUntil: number; estimatedAmount: number; bankName?: string }
@@ -138,23 +139,34 @@ export default function DashboardPage() {
     for (const card of cards) {
       const daysUntil = card.payment_day >= todayDate ? card.payment_day - todayDate : daysInThisMonth - todayDate + card.payment_day
       if (daysUntil > alertDays) continue
-      // 次に引き落とされる対象サイクル（＝直近で締まった期間）の利用額を集計する。
-      // 「今月の締め日」をそのまま使うと、締め日がまだ来ていない場合に進行中サイクルを誤って対象にしてしまう
-      // （例: 締め日10日・支払日2日のカードは、9月2日の引き落とし対象は「7/11〜8/10」であって「8/11〜9/10」ではない）
+      // 金額はクレカ引き落とし一覧の「次回引き落とし予定（締まっている未払い分）」と同じ定義にする:
+      // 未払い合計（今日までの全期間）から、まだ締まっていない利用分を除いた金額。
+      // 直近1サイクルの利用額だけだと、繰り越し・返金・値引きが反映されず一覧と食い違うため
+      const cardAccountId = (card as any).accounts?.id
+      const entries = await fetchAllRows(() => supabase
+        .from('journal_entries')
+        .select('debit_amount, credit_amount, transactions!inner(date, description)')
+        .eq('account_id', cardAccountId)
+        .order('id'))
+      const todayStr = toDateStr(today)
+      const past = entries.filter((e: any) => (e.transactions?.date ?? '') <= todayStr)
+      const totalUnpaid = Math.max(0, past.reduce((sum: number, e: any) => sum + (e.credit_amount ?? 0) - (e.debit_amount ?? 0), 0))
+      // まだ締まっていない利用分の期間
       const todayDateOnly = new Date(today.getFullYear(), today.getMonth(), today.getDate())
       const closingThisMonth = clampedDate(today.getFullYear(), today.getMonth(), card.closing_day)
-      const cycleEnd = todayDateOnly >= closingThisMonth ? closingThisMonth : clampedDate(today.getFullYear(), today.getMonth() - 1, card.closing_day)
-      const cycleStart = addDays(clampedDate(cycleEnd.getFullYear(), cycleEnd.getMonth() - 1, card.closing_day), 1)
-      const from = toDateStr(cycleStart)
-      const to = toDateStr(cycleEnd)
-      const cardAccountId = (card as any).accounts?.id
-      const { data: entries } = await supabase
-        .from('journal_entries')
-        .select('credit_amount, transactions!inner(date)')
-        .eq('account_id', cardAccountId)
-        .gte('transactions.date', from)
-        .lte('transactions.date', to)
-      const estimated = (entries ?? []).reduce((s: number, e: any) => s + (e.credit_amount ?? 0), 0)
+      const openStart = todayDateOnly < closingThisMonth
+        ? addDays(clampedDate(today.getFullYear(), today.getMonth() - 1, card.closing_day), 1)
+        : addDays(closingThisMonth, 1)
+      const openEnd = todayDateOnly < closingThisMonth
+        ? closingThisMonth
+        : clampedDate(today.getFullYear(), today.getMonth() + 1, card.closing_day)
+      const openAmt = past
+        .filter((e: any) => {
+          const d = e.transactions?.date ?? ''
+          return d >= toDateStr(openStart) && d <= toDateStr(openEnd) && !(e.transactions?.description ?? '').includes('引き落とし')
+        })
+        .reduce((sum: number, e: any) => sum + (e.credit_amount ?? 0) - (e.debit_amount ?? 0), 0)
+      const estimated = Math.max(0, totalUnpaid - openAmt)
       const bankName = card.debit_pm_id ? bankNameMap[card.debit_pm_id] : undefined
       alerts.push({ id: card.id, name: card.name, paymentDay: card.payment_day, daysUntil, estimatedAmount: estimated, bankName })
     }
@@ -207,7 +219,7 @@ export default function DashboardPage() {
         {/* 引き落とし・クレカアラート */}
       {(recurringAlerts.length > 0 || creditAlerts.length > 0) && (
         <div className="pb-4">
-          <p className="text-xs font-semibold mb-2 px-1" style={{ color: 'var(--text3)' }}>引き落とし予定</p>
+          <p className="text-xs font-semibold mb-2 px-1" style={{ color: 'var(--text3)' }}>まもなく引き落とし</p>
           <div className="flex flex-col gap-2">
           {recurringAlerts.map(r => {
             const urgentDays = Number(localStorage.getItem('alert_recurring_urgent') ?? 1)
@@ -245,7 +257,7 @@ export default function DashboardPage() {
                 <div className="flex-1 min-w-0">
                   <p className="text-xs font-bold" style={{ color: urgent ? '#92400e' : '#7c3aed' }}>{label}</p>
                   <p className="text-sm truncate" style={{ color: urgent ? '#78350f' : 'var(--text)' }}>
-                    {c.name}　{c.estimatedAmount > 0 ? `約¥${c.estimatedAmount.toLocaleString()}` : '金額確認してください'}
+                    {c.name}　{c.estimatedAmount > 0 ? `¥${c.estimatedAmount.toLocaleString()}（締まっている未払い分）` : '締まっている未払い分はありません'}
                   </p>
                   {c.bankName && (
                     <p className="text-xs truncate flex items-center gap-1" style={{ color: urgent ? '#92400e' : '#7c3aed' }}>
@@ -261,9 +273,9 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {/* 最近のお金の動き */}
+      {/* 今月の収支・カレンダー・クレカ引き落とし */}
         <div className="mb-2 px-1">
-          <p className="text-sm font-bold" style={{ color: 'var(--text)' }}>最近のお金の動き</p>
+          <p className="text-sm font-bold" style={{ color: 'var(--text)' }}>お金の動き</p>
         </div>
 
         {/* 収支カード */}
@@ -339,7 +351,7 @@ export default function DashboardPage() {
         <div className="mt-4">
           <div className="flex items-center justify-between mb-2 px-1">
             <p className="text-sm font-bold" style={{ color: 'var(--text)' }}>クレカ引き落とし</p>
-            <button onClick={() => router.push('/dashboard/credit-payment')} className="text-xs" style={{ color: 'var(--text3)' }}>もっと見る ›</button>
+            <button onClick={() => router.push('/dashboard/credit-payment')} className="text-xs" style={{ color: 'var(--text3)' }}>家計簿に記録する ›</button>
           </div>
           <CreditCardSummaryList />
         </div>

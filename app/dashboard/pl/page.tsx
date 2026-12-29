@@ -111,7 +111,7 @@ export default function PLPage() {
     if (data) {
       // 同一取引（txnId）でグループ化
       const grouped: Record<string, DetailEntry> = {}
-      data.filter((e: any) => (e[amtField] ?? 0) > 0).forEach((e: any) => {
+      data.filter((e: any) => (e[amtField] ?? 0) !== 0).forEach((e: any) => {
         const txnId = e.transactions?.id
         if (!grouped[txnId]) {
           grouped[txnId] = {
@@ -186,7 +186,7 @@ export default function PLPage() {
                   <div className="pb-1" style={{ backgroundColor: 'var(--bg2)' }}>
                     {d.lines.map((line, j) => (
                       <div key={j} className="flex justify-between items-center px-8 py-1">
-                        <p className="text-xs" style={{ color: 'var(--text3)' }}>{line.memo || '（内容なし）'}</p>
+                        <p className="text-xs" style={{ color: 'var(--text3)' }}>{line.memo || '（メモなし）'}</p>
                         <p className="text-xs" style={{ color: 'var(--text3)' }}>¥{line.amount.toLocaleString()}</p>
                       </div>
                     ))}
@@ -218,6 +218,7 @@ export default function PLPage() {
     rows.push(['支出（生活費）', '生活費合計', totalLiving])
     specialExpenseRows.forEach(r => rows.push(['支出（特別費）', r.name, r.amount]))
     rows.push(['支出（特別費）', '特別費合計', totalSpecial])
+    rows.push(['支出', '支出合計', totalExpense])
     rows.push(['', '当期収支', net])
     downloadCSV(`収支_${startDate}_${endDate}.csv`, rows)
   }
@@ -234,6 +235,7 @@ export default function PLPage() {
       } />
       <main className="max-w-lg mx-auto p-4 flex flex-col gap-4">
         <p className="print-only print-period">収支　対象期間：{startDate} 〜 {endDate}</p>
+        <p className="no-print text-xs px-1" style={{ color: 'var(--text3)' }}>対象期間：{startDate} 〜 {endDate}（この期間の収入と支出）</p>
 
         {/* タブ：収支／資産（内部的には損益計算書／貸借対照表） */}
         <div className="no-print flex rounded-xl overflow-hidden border" style={{ borderColor: 'var(--border)' }}>
@@ -333,15 +335,20 @@ export default function PLPage() {
                 <span className="text-sm font-bold" style={{ color: '#b45309' }}>¥{totalSpecial.toLocaleString()}</span>
               </div>
 
+              <div className="flex justify-between px-4 py-3 border-t" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg3)' }}>
+                <span className="text-sm font-bold" style={{ color: 'var(--text)' }}>支出合計</span>
+                <span className="text-sm font-bold" style={{ color: 'var(--text)' }}>¥{totalExpense.toLocaleString()}</span>
+              </div>
+
               <div className="px-4 py-4 border-t" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
                 <div className="flex justify-between items-center">
-                  <span className="font-bold" style={{ color: 'var(--text)' }}>当期収支</span>
+                  <span className="font-bold" style={{ color: 'var(--text)' }}>当期収支（収入合計−支出合計）</span>
                   <span className="text-2xl font-bold" style={{ color: net >= 0 ? 'var(--accent)' : 'var(--text)' }}>
                     {net >= 0 ? '+' : ''}¥{net.toLocaleString()}
                   </span>
                 </div>
                 <p className="text-xs mt-1" style={{ color: 'var(--text3)' }}>
-                  {net >= 0 ? '黒字' : '赤字'} / 収入{totalIncome > 0 ? Math.round((totalExpense / totalIncome) * 100) : 0}%を支出
+                  {net >= 0 ? '黒字' : '赤字'} / 支出合計は収入合計の{totalIncome > 0 ? Math.round((totalExpense / totalIncome) * 100) : 0}%
                 </p>
               </div>
             </div>

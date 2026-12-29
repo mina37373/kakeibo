@@ -239,7 +239,7 @@ export default function BalanceSheetPage() {
               <div className="pb-1" style={{ backgroundColor: 'var(--bg2)' }}>
                 {t.lines.map((line, j) => (
                   <div key={j} className="flex justify-between items-center px-8 py-1">
-                    <p className="text-xs" style={{ color: 'var(--text3)' }}>{line.memo || '（内容なし）'}</p>
+                    <p className="text-xs" style={{ color: 'var(--text3)' }}>{line.memo || '（メモなし）'}</p>
                     <p className="text-xs" style={{ color: line.sign === '+' ? 'var(--text3)' : '#f87171' }}>
                       {line.sign === '-' ? '-' : ''}¥{line.amount.toLocaleString()}
                     </p>
@@ -433,7 +433,7 @@ export default function BalanceSheetPage() {
                         <div className="h-full" style={{ width: `${Math.min(100, (totalLiabilities / totalAssets) * 100)}%`, backgroundColor: '#f87171' }} />
                       </div>
                       <p className="text-xs mt-1.5" style={{ color: 'var(--text3)' }}>
-                        負債比率 {Math.round((totalLiabilities / totalAssets) * 100)}%
+                        負債合計は資産合計の{Math.round((totalLiabilities / totalAssets) * 100)}%
                       </p>
                     </>
                   )}

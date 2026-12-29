@@ -14,6 +14,9 @@ type PaymentMethod = { id: string; name: string; kind: string; account_id: strin
 type TaxRate = 0 | 8 | 10
 type Line = { id: number; accountId: string; amount: string; taxRate: TaxRate; taxIncluded: boolean; memo: string }
 
+const RequiredMark = () => <span className="ml-1 text-[10px] font-bold" style={{ color: '#f87171' }}>必須</span>
+const OptionalMark = () => <span className="ml-1 text-[10px]" style={{ color: 'var(--text3)' }}>任意</span>
+
 export default function ReceiptInputPage() {
   return <Suspense><ReceiptInputContent /></Suspense>
 }
@@ -56,6 +59,7 @@ function ReceiptInputContent() {
   const [receiptPreviews, setReceiptPreviews] = useState<string[]>([])
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null)
   const [ocrLoading, setOcrLoading] = useState(false)
+  const [ocrMessage, setOcrMessage] = useState<{ ok: boolean; text: string } | null>(null)
   const [swipedLineId, setSwipedLineId] = useState<number | null>(null)
   const [accountQuery, setAccountQuery] = useState<Record<number, string>>({})
   const [accountOpen, setAccountOpen] = useState<number | null>(null)
@@ -307,6 +311,7 @@ function ReceiptInputContent() {
   const runOCR = async () => {
     if (receiptFiles.length === 0) return
     setOcrLoading(true)
+    setOcrMessage(null)
     try {
       // 複数枚を順番にOCRしてテキストを結合
       let combinedText = ''
@@ -317,9 +322,9 @@ function ReceiptInputContent() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ imageBase64: base64 }),
         })
-        const { text } = await res.json()
-        console.log('OCR TEXT:', text)
-        combinedText += text + '\n'
+        const data = await res.json().catch(() => null)
+        if (!res.ok || typeof data?.text !== 'string') throw new Error('OCR failed')
+        combinedText += data.text + '\n'
       }
 
       const { total, date: parsedDate, store } = parseReceiptText(combinedText)
@@ -346,9 +351,15 @@ function ReceiptInputContent() {
           memo: item.memo,
         })))
         setLines(newLines)
+        setOcrMessage({ ok: true, text: `読み取り完了：明細${newLines.length}件を入力しました。科目と金額が合っているか確認してください。` })
+      } else if (total || parsedDate || store) {
+        setOcrMessage({ ok: true, text: '読み取り完了：明細は見つからなかったので明細はそのままです。見つかった合計・日付・お店のうち、反映できる分だけ反映しました。' })
+      } else {
+        setOcrMessage({ ok: false, text: '読み取れる内容が見つかりませんでした。明細はそのままです。手入力してください。' })
       }
     } catch (e) {
       console.error(e)
+      setOcrMessage({ ok: false, text: '読み取りに失敗しました。明細はそのままです。もう一度試すか、手入力してください。' })
     }
     setOcrLoading(false)
   }
@@ -435,6 +446,19 @@ function ReceiptInputContent() {
   const netAmount = grossNum - controlsSum
   const tax8 = lines.filter(l => l.taxRate === 8).reduce((s, l) => s + calcTax(l), 0)
   const tax10 = lines.filter(l => l.taxRate === 10).reduce((s, l) => s + calcTax(l), 0)
+  // 科目か金額が欠けたまま登録すると黙って捨てられてしまう行（収入モードで最初から並ぶ控除科目の空欄行は除く）
+  const incompleteLineNumbers = lines
+    .map((l, i) => {
+      const complete = !!l.accountId && !!l.amount && Number(l.amount) !== 0
+      const started = mode === 'income'
+        ? !!l.amount || !!l.memo.trim()
+        : !!l.accountId || !!l.amount || !!l.memo.trim()
+      return started && !complete ? i + 1 : null
+    })
+    .filter((n): n is number => n !== null)
+  const confirmExcludeIncompleteLines = () =>
+    incompleteLineNumbers.length === 0 ||
+    window.confirm(`${incompleteLineNumbers.join('・')}行目は科目か金額が未入力のため、このままでは登録されません。\n\n「OK」：その行を除いて登録する\n「キャンセル」：戻って直す`)
   const receiptTotalNum = Number(receiptTotal) || 0
   const matched = receiptTotal !== '' && receiptTotalNum === subtotal
 
@@ -479,30 +503,31 @@ function ReceiptInputContent() {
     if (!description) { setError('収入元を入力してください'); return }
     if (!incomeAccountId) { setError('収入科目を選択してください'); return }
     const gross = Number(grossAmount) || 0
-    if (gross <= 0) { setError('総支給額を入力してください'); return }
+    if (gross <= 0) { setError('収入の金額（天引き前）を入力してください'); return }
     if (!paymentMethodId) { setError('入金先を選択してください'); return }
     const controlLines = lines.filter(l => l.accountId && l.amount && Number(l.amount) !== 0)
     const controlsSum = controlLines.reduce((s, l) => s + (Number(l.amount) || 0), 0)
     const net = gross - controlsSum
-    if (net < 0) { setError('控除合計が総支給額を超えています'); return }
+    if (net < 0) { setError('天引き合計が収入の金額を超えています'); return }
+    if (!confirmExcludeIncompleteLines()) return
 
     setLoading(true); setError('')
     const { data: { session } } = await supabase.auth.getSession()
-    if (!session) { setLoading(false); return }
+    if (!session) { setError('ログイン状態を確認できませんでした。ページを読み直してから、もう一度お試しください。'); setLoading(false); return }
     const pm = paymentMethods.find(p => p.id === paymentMethodId)
-    if (!pm) { setLoading(false); return }
+    if (!pm) { setError('入金先を確認できませんでした。選び直してから、もう一度お試しください。'); setLoading(false); return }
 
     let txnId: string
     if (editId) {
       const { error: updateError } = await supabase.from('transactions').update({ date, description }).eq('id', editId)
-      if (updateError) { setError(`保存に失敗しました: ${updateError.message}`); setLoading(false); return }
+      if (updateError) { console.error(updateError); setError('保存に失敗しました。通信状況を確認して、もう一度お試しください。'); setLoading(false); return }
       await supabase.from('journal_entries').delete().eq('transaction_id', editId)
       txnId = editId
     } else {
       const { data: txn } = await supabase.from('transactions')
         .insert({ date, description, created_by: session.user.id, household_id: householdId })
         .select().single()
-      if (!txn) { setLoading(false); return }
+      if (!txn) { setError('登録に失敗しました。通信状況を確認して、もう一度お試しください。'); setLoading(false); return }
       txnId = txn.id
     }
 
@@ -520,7 +545,7 @@ function ReceiptInputContent() {
     const { error: entriesError } = await supabase.from('journal_entries').insert(entries)
     if (entriesError) {
       if (!editId) await supabase.from('transactions').delete().eq('id', txnId)
-      setError(`登録に失敗しました: ${entriesError.message}`)
+      console.error(entriesError); setError('登録に失敗しました。通信状況を確認して、もう一度お試しください。')
       setLoading(false)
       return
     }
@@ -539,20 +564,20 @@ function ReceiptInputContent() {
 
     setLoading(true); setError('')
     const { data: { session } } = await supabase.auth.getSession()
-    if (!session) { setLoading(false); return }
+    if (!session) { setError('ログイン状態を確認できませんでした。ページを読み直してから、もう一度お試しください。'); setLoading(false); return }
 
     const desc = description || '振替'
     let txnId: string
     if (editId) {
       const { error: updateError } = await supabase.from('transactions').update({ date, description: desc, memo: transferMemo }).eq('id', editId)
-      if (updateError) { setError(`保存に失敗しました: ${updateError.message}`); setLoading(false); return }
+      if (updateError) { console.error(updateError); setError('保存に失敗しました。通信状況を確認して、もう一度お試しください。'); setLoading(false); return }
       await supabase.from('journal_entries').delete().eq('transaction_id', editId)
       txnId = editId
     } else {
       const { data: txn } = await supabase.from('transactions')
         .insert({ date, description: desc, memo: transferMemo, created_by: session.user.id, household_id: householdId })
         .select().single()
-      if (!txn) { setLoading(false); return }
+      if (!txn) { setError('登録に失敗しました。通信状況を確認して、もう一度お試しください。'); setLoading(false); return }
       txnId = txn.id
     }
 
@@ -562,7 +587,7 @@ function ReceiptInputContent() {
     ])
     if (entriesError) {
       if (!editId) await supabase.from('transactions').delete().eq('id', txnId)
-      setError(`登録に失敗しました: ${entriesError.message}`)
+      console.error(entriesError); setError('登録に失敗しました。通信状況を確認して、もう一度お試しください。')
       setLoading(false)
       return
     }
@@ -578,7 +603,8 @@ function ReceiptInputContent() {
     if (!description) { setError('お店を入力してください'); return }
     if (!paymentMethodId) { setError('支払い方法を選択してください'); return }
     const validLines = lines.filter(l => l.accountId && l.amount && Number(l.amount) !== 0)
-    if (validLines.length === 0) { setError('明細を1行以上入力してください'); return }
+    if (validLines.length === 0) { setError('科目と金額がそろった明細を1行以上入力してください'); return }
+    if (!confirmExcludeIncompleteLines()) return
 
     setLoading(true); setError('')
 
@@ -592,23 +618,23 @@ function ReceiptInputContent() {
     }
 
     const { data: { session } } = await supabase.auth.getSession()
-    if (!session) return
+    if (!session) { setError('ログイン状態を確認できませんでした。ページを読み直してから、もう一度お試しください。'); setLoading(false); return }
 
     const pm = paymentMethods.find(p => p.id === paymentMethodId)
-    if (!pm) return
+    if (!pm) { setError('支払い方法を確認できませんでした。選び直してから、もう一度お試しください。'); setLoading(false); return }
 
     let txnId: string
     if (editId) {
       // 編集モード: transactionを更新、journal_entriesを削除して再登録
       const { error: updateError } = await supabase.from('transactions').update({ date, description }).eq('id', editId)
-      if (updateError) { setError(`保存に失敗しました: ${updateError.message}`); setLoading(false); return }
+      if (updateError) { console.error(updateError); setError('保存に失敗しました。通信状況を確認して、もう一度お試しください。'); setLoading(false); return }
       await supabase.from('journal_entries').delete().eq('transaction_id', editId)
       txnId = editId
     } else {
       const { data: txn } = await supabase.from('transactions')
         .insert({ date, description, created_by: session.user.id, household_id: householdId })
         .select().single()
-      if (!txn) { setLoading(false); return }
+      if (!txn) { setError('登録に失敗しました。通信状況を確認して、もう一度お試しください。'); setLoading(false); return }
       txnId = txn.id
     }
 
@@ -634,7 +660,7 @@ function ReceiptInputContent() {
     const { error: entriesError } = await supabase.from('journal_entries').insert(entries)
     if (entriesError) {
       if (!editId) await supabase.from('transactions').delete().eq('id', txnId)
-      setError(`登録に失敗しました: ${entriesError.message}`)
+      console.error(entriesError); setError('登録に失敗しました。通信状況を確認して、もう一度お試しください。')
       setLoading(false)
       return
     }
@@ -661,6 +687,29 @@ function ReceiptInputContent() {
     setLoading(false)
   }
 
+  // 支出/収入/振替の切替は明細・金額・支払い方法などを初期化するため、入力中は確認する（日付と摘要は残る）
+  const switchMode = (m: 'expense' | 'income' | 'transfer') => {
+    if (m === mode) return
+    const hasInput = !!paymentMethodId || !!incomeAccountId || !!grossAmount
+      || !!transferFromId || !!transferToId || !!transferAmount || !!transferMemo
+      || lines.some(l => !!l.amount || !!l.memo.trim()
+        || (!!l.accountId && (mode !== 'income' || !accounts.find(a => a.id === l.accountId)?.is_deduction)))
+    if (hasInput && !window.confirm('入力中の内容があります。切り替えると、明細・金額・支払い方法などの入力が消えます（日付とお店／収入元／摘要は残ります）。\n\n切り替えますか？')) return
+    setMode(m); setPaymentMethodId('')
+    setIncomeAccountId(''); setGrossAmount('')
+    setTransferFromId(''); setTransferToId(''); setTransferAmount(''); setTransferMemo('')
+    setError('')
+    if (m === 'income') {
+      // 控除項目として登録済みの科目（所得税・社会保険料など）を最初から並べておく
+      const deductionExpenses = accounts.filter(a => a.type === 'expense' && a.is_deduction)
+      setLines(deductionExpenses.length > 0
+        ? deductionExpenses.map((a, i) => ({ id: Date.now() + i, accountId: a.id, amount: '', taxRate: 0 as TaxRate, taxIncluded: true, memo: '' }))
+        : [{ id: 1, accountId: '', amount: '', taxRate: 0, taxIncluded: true, memo: '' }])
+    } else {
+      setLines([{ id: 1, accountId: '', amount: '', taxRate: 10, taxIncluded: false, memo: '' }])
+    }
+  }
+
   return (
     <Page>
       <Header title={editId ? '取引を編集' : '収支を入力'} backPath={editId ? `/dashboard/transactions/${editId}${fromQuery}` : '/dashboard'} />
@@ -669,20 +718,7 @@ function ReceiptInputContent() {
         {/* 支出/収入/振替 切り替え */}
         <div className="flex rounded-2xl p-1 border" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
           {(['expense', 'income', 'transfer'] as const).map(m => (
-            <button key={m} type="button" onClick={() => {
-              setMode(m); setPaymentMethodId('')
-              setIncomeAccountId(''); setGrossAmount('')
-              setTransferFromId(''); setTransferToId(''); setTransferAmount(''); setTransferMemo('')
-              if (m === 'income') {
-                // 控除項目として登録済みの科目（所得税・社会保険料など）を最初から並べておく
-                const deductionExpenses = accounts.filter(a => a.type === 'expense' && a.is_deduction)
-                setLines(deductionExpenses.length > 0
-                  ? deductionExpenses.map((a, i) => ({ id: Date.now() + i, accountId: a.id, amount: '', taxRate: 0 as TaxRate, taxIncluded: true, memo: '' }))
-                  : [{ id: 1, accountId: '', amount: '', taxRate: 0, taxIncluded: true, memo: '' }])
-              } else {
-                setLines([{ id: 1, accountId: '', amount: '', taxRate: 10, taxIncluded: false, memo: '' }])
-              }
-            }}
+            <button key={m} type="button" onClick={() => switchMode(m)}
               className="flex-1 min-h-[48px] py-3 text-sm font-bold rounded-xl transition-colors"
               style={{ backgroundColor: mode === m ? 'var(--accent)' : 'transparent', color: mode === m ? '#fff' : 'var(--text3)' }}>
               {m === 'expense' ? '支出' : m === 'income' ? '収入' : '振替'}
@@ -693,13 +729,13 @@ function ReceiptInputContent() {
         {/* ヘッダー情報 */}
         <div className="rounded-2xl border p-4 flex flex-col gap-3" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
           <div>
-            <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>日付</label>
+            <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>日付<RequiredMark /></label>
             <input type="date" value={date} onChange={e => setDate(e.target.value)}
               className="w-full min-w-0 rounded-xl border px-3 py-2.5 text-sm outline-none"
               style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: 'var(--text)', boxSizing: 'border-box', WebkitAppearance: 'none', appearance: 'none' }} />
           </div>
           <div className="relative">
-            <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>{mode === 'income' ? '収入元' : mode === 'transfer' ? '摘要' : 'お店'}</label>
+            <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>{mode === 'income' ? '収入元' : mode === 'transfer' ? '摘要' : 'お店'}{mode === 'transfer' ? <OptionalMark /> : <RequiredMark />}</label>
             <input type="text" inputMode="text" lang="ja" value={description}
               onChange={e => { setDescription(e.target.value); fetchSuggestions(e.target.value); setShowSuggestions(true) }}
               onFocus={() => { if (description) { fetchSuggestions(description); setShowSuggestions(true) } }}
@@ -721,7 +757,7 @@ function ReceiptInputContent() {
           </div>
           {mode === 'income' && (
             <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>収入科目</label>
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>収入科目<RequiredMark /></label>
               <div className="grid grid-cols-2 gap-2">
                 {incomeAccounts.map(acc => (
                   <button key={acc.id} type="button" onClick={() => setIncomeAccountId(acc.id)}
@@ -737,7 +773,7 @@ function ReceiptInputContent() {
           )}
           {mode === 'income' && (
             <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>総支給額</label>
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>収入の金額（天引き前）<RequiredMark /></label>
               <div className="flex items-center gap-1 rounded-xl border px-3 py-2.5"
                 style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)' }}>
                 <span className="text-sm" style={{ color: 'var(--text3)' }}>¥</span>
@@ -747,11 +783,12 @@ function ReceiptInputContent() {
                   placeholder="0"
                   className="flex-1 bg-transparent outline-none text-sm" style={{ color: 'var(--text)' }} />
               </div>
+              <p className="text-[11px] mt-1" style={{ color: 'var(--text3)' }}>給与の場合は総支給額です。天引きがない収入は、受け取る額をそのまま入れてください。</p>
             </div>
           )}
           {mode === 'transfer' && (
             <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>振替元（出る口座）</label>
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>振替元（出る口座）<RequiredMark /></label>
               <div className="grid grid-cols-2 gap-2">
                 {transferAccounts.map(acc => (
                   <button key={acc.id} type="button" onClick={() => setTransferFromId(acc.id)}
@@ -767,7 +804,7 @@ function ReceiptInputContent() {
           )}
           {mode === 'transfer' && (
             <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>振替先（入る口座）</label>
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>振替先（入る口座）<RequiredMark /></label>
               <div className="grid grid-cols-2 gap-2">
                 {transferAccounts.map(acc => (
                   <button key={acc.id} type="button" disabled={acc.id === transferFromId} onClick={() => setTransferToId(acc.id)}
@@ -783,7 +820,7 @@ function ReceiptInputContent() {
           )}
           {mode === 'transfer' && (
             <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>金額</label>
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>金額<RequiredMark /></label>
               <div className="flex items-center gap-1 rounded-xl border px-3 py-2.5"
                 style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)' }}>
                 <span className="text-sm" style={{ color: 'var(--text3)' }}>¥</span>
@@ -797,7 +834,7 @@ function ReceiptInputContent() {
           )}
           {mode === 'transfer' && (
             <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>メモ（任意）</label>
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>メモ<OptionalMark /></label>
               <textarea value={transferMemo} onChange={e => setTransferMemo(e.target.value)} rows={2}
                 className="w-full rounded-xl border px-3 py-2.5 text-sm outline-none placeholder:opacity-40"
                 style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: 'var(--text)' }} />
@@ -805,7 +842,7 @@ function ReceiptInputContent() {
           )}
           {mode !== 'transfer' && (
           <div>
-            <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>{mode === 'income' ? '入金先' : '支払い方法'}</label>
+            <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>{mode === 'income' ? '入金先' : '支払い方法'}<RequiredMark /></label>
             <div className="grid grid-cols-2 gap-2">
               {paymentMethods.filter(pm => mode === 'income' ? pm.kind !== 'credit_card' : true).map(pm => (
                 <button key={pm.id} type="button" onClick={() => setPaymentMethodId(pm.id)}
@@ -828,9 +865,10 @@ function ReceiptInputContent() {
               {receiptPreviews.map((preview, i) => (
                 <div key={i} className="relative rounded-2xl overflow-hidden border" style={{ borderColor: 'var(--border)' }}>
                   <img src={preview} alt={`レシート${i + 1}`} className="w-full object-cover max-h-48 cursor-pointer" onClick={() => setLightboxIndex(i)} />
-                  <button type="button" onClick={() => {
+                  <button type="button" aria-label={`${i + 1}枚目の写真を削除`} title={`${i + 1}枚目の写真を削除`} onClick={() => {
                     setReceiptFiles(prev => prev.filter((_, j) => j !== i))
                     setReceiptPreviews(prev => prev.filter((_, j) => j !== i))
+                    setOcrMessage(null)
                   }}
                     className="absolute top-2 right-2 w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shadow"
                     style={{ backgroundColor: 'var(--bg)', color: 'var(--text)' }}>✕</button>
@@ -850,6 +888,7 @@ function ReceiptInputContent() {
                 if (files.length === 0) return
                 setReceiptFiles(prev => [...prev, ...files])
                 setReceiptPreviews(prev => [...prev, ...files.map(f => URL.createObjectURL(f))])
+                setOcrMessage(null)
               }} />
             </label>
             {receiptPreviews.length > 0 && (
@@ -860,6 +899,22 @@ function ReceiptInputContent() {
               </button>
             )}
           </div>
+          <p className="text-[11px]" style={{ color: 'var(--text3)' }}>
+            写真は任意です。{editId
+              ? '編集時は写真を追加しても保存されません（既存の写真はそのままです）。OCRの読み取りには使えます。'
+              : '保存されるのは1枚目だけです。2枚目以降はOCR読み取り用で、登録後は残りません。'}
+          </p>
+          {receiptPreviews.length > 0 && (
+            <p className="text-[11px]" style={{ color: 'var(--text3)' }}>
+              OCRで自動入力すると、今の明細は読み取り結果に置き換わります。日付とレシート合計も上書きされます（お店は未入力のときだけ入ります）。
+            </p>
+          )}
+          {ocrMessage && (
+            <p role={ocrMessage.ok ? 'status' : 'alert'} className="text-xs font-medium flex items-center gap-1"
+              style={{ color: ocrMessage.ok ? 'var(--accent)' : '#f87171' }}>
+              {!ocrMessage.ok && <AlertTriangle size={13} />}{ocrMessage.text}
+            </p>
+          )}
         </div>}
 
         {/* 明細行（科目の候補が枠に隠れてスクロールできなくなるのを防ぐため overflow-hidden にはしない） */}
@@ -867,10 +922,12 @@ function ReceiptInputContent() {
           <div className="px-4 py-3 border-b rounded-t-2xl flex items-center justify-between" style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)' }}>
             <div>
               <p className="text-xs font-bold" style={{ color: 'var(--text2)' }}>{mode === 'income' ? '控除項目（天引き）' : '明細'}</p>
-              <p className="text-[10px]" style={{ color: 'var(--text3)' }}>{mode === 'income' ? '所得税・住民税・社会保険料など' : '金額をタップすると電卓が開きます（マイナスや計算もOK）'}</p>
+              <p className="text-[10px]" style={{ color: 'var(--text3)' }}>{mode === 'income'
+                ? '所得税・住民税・社会保険料など。金額を入れた行は科目も必須、使わない行は空欄のままでOKです'
+                : '各行、科目と金額は必須・内容は任意。金額をタップすると電卓が開きます（マイナスや計算もOK）。「金額は税抜き／税込み」の切り替えは全行に適用されます'}</p>
             </div>
             {mode === 'expense' && <div className="flex items-center gap-1">
-              <span className="text-xs" style={{ color: 'var(--text3)' }}>金額は</span>
+              <span className="text-xs" style={{ color: 'var(--text3)' }}>金額は（全行）</span>
               {(['税抜き', '税込み'] as const).map(v => (
                 <button key={v} type="button"
                   onClick={() => {
@@ -929,7 +986,7 @@ function ReceiptInputContent() {
                         value={accountOpen === line.id
                           ? (accountQuery[line.id] ?? '')
                           : (expenseAccounts.find(a => a.id === line.accountId)?.name ?? '')}
-                        placeholder="科目"
+                        placeholder="科目（必須）"
                         onFocus={() => {
                           setAccountOpen(line.id)
                           setAccountQuery(q => ({ ...q, [line.id]: '' }))
@@ -962,7 +1019,7 @@ function ReceiptInputContent() {
                         ) : null
                       })()}
                     </div>
-                    <button type="button" onClick={() => setCalcLineId(line.id)}
+                    <button type="button" aria-label={`${i + 1}行目の金額を入力`} title="金額を入力" onClick={() => setCalcLineId(line.id)}
                       className="flex items-center gap-0.5 rounded-lg border px-2 py-1.5 w-28 shrink-0"
                       style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)' }}>
                       <span className="text-xs shrink-0" style={{ color: 'var(--text3)' }}>¥</span>
@@ -973,12 +1030,12 @@ function ReceiptInputContent() {
                     {line.accountId && (
                       <button type="button" onClick={() => duplicateLine(line.id)}
                         className="text-xs shrink-0 w-5 h-5 flex items-center justify-center rounded-full"
-                        style={{ color: 'var(--accent)', backgroundColor: 'var(--bg3)' }} title="同じ科目でもう1件">
+                        style={{ color: 'var(--accent)', backgroundColor: 'var(--bg3)' }} title="同じ科目でもう1件" aria-label="同じ科目でもう1件追加">
                         <Copy size={11} />
                       </button>
                     )}
                     {lines.length > 1 && (
-                      <button type="button" onClick={() => removeLine(line.id)}
+                      <button type="button" aria-label={`${i + 1}行目を削除`} title={`${i + 1}行目を削除`} onClick={() => removeLine(line.id)}
                         className="text-xs shrink-0 w-5 h-5 flex items-center justify-center rounded-full"
                         style={{ color: 'var(--text3)', backgroundColor: 'var(--bg3)' }}>✕</button>
                     )}
@@ -989,7 +1046,7 @@ function ReceiptInputContent() {
                       onChange={e => { updateLine(line.id, 'memo', e.target.value); fetchMemoSuggestions(line.id, e.target.value); setMemoOpenId(line.id) }}
                       onFocus={() => { if (line.memo) fetchMemoSuggestions(line.id, line.memo); setMemoOpenId(line.id) }}
                       onBlur={() => setTimeout(() => setMemoOpenId(null), 150)}
-                      placeholder="内容"
+                      placeholder="内容（任意）"
                       className="w-full rounded-lg border px-2 py-1 text-xs outline-none placeholder:opacity-40 min-w-0"
                       style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: 'var(--text)' }} />
                     {memoOpenId === line.id && (memoSuggestions[line.id] ?? []).length > 0 && (
@@ -1015,7 +1072,7 @@ function ReceiptInputContent() {
                           backgroundColor: line.taxRate === r ? 'var(--accent)' : 'var(--bg3)',
                           borderColor: line.taxRate === r ? 'var(--accent)' : 'var(--border)',
                           color: line.taxRate === r ? '#fff' : 'var(--text3)',
-                        }}>{r === 0 ? '非課' : `${r}%`}</button>
+                        }}>{r === 0 ? '税なし' : `${r}%`}</button>
                     ))}
                     {line.taxRate > 0 && line.amount && (
                       <span className="text-xs shrink-0" style={{ color: 'var(--text3)' }}>
@@ -1041,15 +1098,15 @@ function ReceiptInputContent() {
         {mode === 'transfer' ? null : mode === 'income' ? (
           <div className="rounded-2xl border p-4 flex flex-col gap-2" style={{ backgroundColor: 'var(--bg2)', borderColor: netAmount < 0 ? '#f87171' : 'var(--border)' }}>
             <div className="flex justify-between items-center">
-              <span className="text-sm" style={{ color: 'var(--text3)' }}>総支給</span>
+              <span className="text-sm" style={{ color: 'var(--text3)' }}>天引き前の金額</span>
               <span className="text-sm" style={{ color: 'var(--text)' }}>¥{grossNum.toLocaleString()}</span>
             </div>
             <div className="flex justify-between items-center">
-              <span className="text-sm" style={{ color: 'var(--text3)' }}>控除合計</span>
+              <span className="text-sm" style={{ color: 'var(--text3)' }}>天引き合計（控除）</span>
               <span className="text-sm" style={{ color: 'var(--text)' }}>−¥{controlsSum.toLocaleString()}</span>
             </div>
             <div className="flex justify-between items-center border-t pt-2" style={{ borderColor: 'var(--border)' }}>
-              <span className="text-sm font-bold" style={{ color: 'var(--text)' }}>手取り</span>
+              <span className="text-sm font-bold" style={{ color: 'var(--text)' }}>実際に受け取る額<span className="text-[11px] font-normal ml-1" style={{ color: 'var(--text3)' }}>（給与の手取り）</span></span>
               <span className="text-lg font-bold" style={{ color: netAmount < 0 ? '#f87171' : 'var(--text)' }}>¥{netAmount.toLocaleString()}</span>
             </div>
           </div>
@@ -1090,12 +1147,13 @@ function ReceiptInputContent() {
               </div>
             </>
           )}
-          <div className="flex items-center gap-3">
-            <label className="text-sm shrink-0" style={{ color: 'var(--text3)' }}>レシート合計</label>
-            <div className="flex items-center gap-1 flex-1 rounded-xl border px-3 py-2"
+          <div>
+            <label className="block text-sm mb-1" style={{ color: 'var(--text3)' }}>照合用：レシートの合計<OptionalMark /></label>
+            <p className="text-[11px] mb-1.5" style={{ color: 'var(--text3)' }}>明細の合計と合っているか確かめるためだけの欄で、登録される金額には影響しません。</p>
+            <div className="flex items-center gap-1 rounded-xl border px-3 py-2"
               style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)' }}>
               <span className="text-sm" style={{ color: 'var(--text3)' }}>¥</span>
-              <input type="text" inputMode="numeric"
+              <input type="text" inputMode="numeric" aria-label="照合用：レシートの合計（任意）"
                 value={receiptTotal ? Number(receiptTotal).toLocaleString() : ''}
                 onChange={e => setReceiptTotal(e.target.value.replace(/[^0-9]/g, ''))}
                 placeholder="レシートの合計金額"
@@ -1105,19 +1163,32 @@ function ReceiptInputContent() {
           </div>
           {receiptTotal !== '' && (
             <p className="text-sm font-medium text-center flex items-center justify-center gap-1" style={{ color: matched ? 'var(--accent)' : '#f87171' }}>
-              {matched ? '✓ 合計が一致しました' : <><AlertTriangle size={14} />{(subtotal - receiptTotalNum).toLocaleString()}円の差があります</>}
+              {matched
+                ? '✓ 明細の合計とレシートが一致しました'
+                : <><AlertTriangle size={14} />明細の合計がレシートより{Math.abs(subtotal - receiptTotalNum).toLocaleString()}円{subtotal > receiptTotalNum ? '多い' : '少ない'}です。このまま登録もできます。</>}
             </p>
           )}
         </div>
         )}
 
+        {mode !== 'transfer' && incompleteLineNumbers.length > 0 && (
+          <p role="alert" className="text-xs font-medium flex items-center gap-1" style={{ color: '#f59e0b' }}>
+            <AlertTriangle size={13} />{incompleteLineNumbers.join('・')}行目は科目か金額が未入力です。このまま登録すると、その行は登録されません（登録前に確認します）。
+          </p>
+        )}
         {error && <p className="text-sm text-center" style={{ color: '#f87171' }}>{error}</p>}
 
         <div className="sticky-save-bar">
         <button onClick={handleSubmit} disabled={loading}
           className="w-full text-white rounded-2xl py-4 text-sm font-bold disabled:opacity-50 active:scale-[0.99] transition"
           style={{ backgroundColor: 'var(--accent)' }}>
-          {loading ? '登録中...' : mode === 'income' ? `登録する（手取り¥${netAmount.toLocaleString()}）` : mode === 'transfer' ? '振替を登録' : `登録する（${lines.filter(l => l.accountId && l.amount).length}件）`}
+          {loading
+            ? (editId ? '保存中...' : '登録中...')
+            : mode === 'income'
+              ? `${editId ? '変更を保存する' : '登録する'}（実際に受け取る額¥${netAmount.toLocaleString()}）`
+              : mode === 'transfer'
+                ? (editId ? '変更を保存する' : '振替を登録する')
+                : `${editId ? '変更を保存する' : '登録する'}（${lines.filter(l => l.accountId && l.amount && Number(l.amount) !== 0).length}件）`}
         </button>
         </div>
       </main>
@@ -1157,12 +1228,12 @@ function ReceiptInputContent() {
           {/* 左右ボタン（PC用） */}
           {receiptPreviews.length > 1 && (
             <div className="absolute inset-y-0 left-0 right-0 flex items-center justify-between px-3 pointer-events-none">
-              <button onClick={e => { e.stopPropagation(); if (lightboxIndex > 0) setLightboxIndex(lightboxIndex - 1) }}
+              <button aria-label="前の写真" title="前の写真" onClick={e => { e.stopPropagation(); if (lightboxIndex > 0) setLightboxIndex(lightboxIndex - 1) }}
                 className="pointer-events-auto w-10 h-10 rounded-full flex items-center justify-center text-white font-bold text-lg"
                 style={{ backgroundColor: lightboxIndex > 0 ? 'rgba(255,255,255,0.2)' : 'transparent' }}>
                 {lightboxIndex > 0 ? '‹' : ''}
               </button>
-              <button onClick={e => { e.stopPropagation(); if (lightboxIndex < receiptPreviews.length - 1) setLightboxIndex(lightboxIndex + 1) }}
+              <button aria-label="次の写真" title="次の写真" onClick={e => { e.stopPropagation(); if (lightboxIndex < receiptPreviews.length - 1) setLightboxIndex(lightboxIndex + 1) }}
                 className="pointer-events-auto w-10 h-10 rounded-full flex items-center justify-center text-white font-bold text-lg"
                 style={{ backgroundColor: lightboxIndex < receiptPreviews.length - 1 ? 'rgba(255,255,255,0.2)' : 'transparent' }}>
                 {lightboxIndex < receiptPreviews.length - 1 ? '›' : ''}

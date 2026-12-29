@@ -47,7 +47,6 @@ export default function BudgetPage() {
       .select('debit_amount, account_id, transactions!inner(date)')
       .gte('transactions.date', `${month}-01`)
       .lte('transactions.date', monthEndStr(month))
-      .gt('debit_amount', 0)
 
     const actualMap: Record<string, number> = {}
     if (entries) entries.forEach((e: any) => {
@@ -57,22 +56,30 @@ export default function BudgetPage() {
     setBudgets(buds ? buds.map(b => ({ ...b, actual: actualMap[b.account_id] ?? 0 })) : [])
   }
 
+  const existingBudget = budgets.find(b => b.account_id === newAccountId)
+
   const handleAdd = async () => {
     if (!newAccountId || !newAmount) return
-    await supabase.from('budgets').upsert({
+    const { error } = await supabase.from('budgets').upsert({
       account_id: newAccountId, year_month: month, amount: Number(newAmount), household_id: householdId,
     }, { onConflict: 'account_id,year_month' })
+    if (error) { alert('予算を保存できませんでした。通信状態を確認して、もう一度お試しください。'); return }
     setNewAccountId(''); setNewAmount('')
     fetchData()
   }
 
   const handleUpdate = async (id: string) => {
-    await supabase.from('budgets').update({ amount: Number(editAmount) }).eq('id', id)
+    const { error } = await supabase.from('budgets').update({ amount: Number(editAmount) }).eq('id', id)
+    if (error) { alert('予算を保存できませんでした。通信状態を確認して、もう一度お試しください。'); return }
     setEditingId(null); fetchData()
   }
 
   const handleDelete = async (id: string) => {
-    await supabase.from('budgets').delete().eq('id', id)
+    const target = budgets.find(b => b.id === id)
+    const name = target?.accounts?.name ?? 'この科目'
+    if (!confirm(`${month.replace('-', '年')}月の「${name}」の予算（¥${(target?.amount ?? 0).toLocaleString()}）を削除しますか？\n取引の記録は消えません。削除すると元に戻すことはできません。`)) return
+    const { error } = await supabase.from('budgets').delete().eq('id', id)
+    if (error) { alert('予算を削除できませんでした。もう一度お試しください。'); return }
     fetchData()
   }
 
@@ -105,6 +112,9 @@ export default function BudgetPage() {
               </p>
             </div>
           </div>
+          <p className="text-xs mb-2" style={{ color: 'var(--text3)' }}>
+            {month.replace('-', '年')}月に予算を設定した科目だけの合計です。予算のない科目の支出は実績合計に含まれません。実績は値引き・返金のマイナス明細も差し引いています。
+          </p>
           <div className="rounded-full h-2" style={{ backgroundColor: 'var(--bg3)' }}>
             <div className="rounded-full h-2 transition-all" style={{
               width: `${totalBudget > 0 ? Math.min((totalActual / totalBudget) * 100, 100) : 0}%`,
@@ -120,7 +130,7 @@ export default function BudgetPage() {
           <select value={newAccountId} onChange={e => setNewAccountId(e.target.value)}
             className="rounded-xl border px-3 py-2 text-sm outline-none"
             style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: 'var(--text)' }}>
-            <option value="">カテゴリを選択</option>
+            <option value="">科目を選択</option>
             {accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
           <div className="flex gap-2">
@@ -134,8 +144,13 @@ export default function BudgetPage() {
             </div>
             <button onClick={handleAdd}
               className="text-white rounded-xl px-4 text-sm font-medium"
-              style={{ backgroundColor: 'var(--accent)' }}>追加</button>
+              style={{ backgroundColor: 'var(--accent)' }}>{existingBudget ? '上書き保存' : '追加'}</button>
           </div>
+          {existingBudget && (
+            <p className="text-xs" style={{ color: 'var(--text3)' }}>
+              この科目には{month.replace('-', '年')}月の予算（¥{existingBudget.amount.toLocaleString()}）が既にあります。保存すると新しい金額に上書きされます（2件にはなりません）。
+            </p>
+          )}
         </div>
 
         {/* 予算一覧：スマホはカード */}

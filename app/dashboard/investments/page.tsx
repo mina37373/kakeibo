@@ -44,6 +44,7 @@ export default function InvestmentsPage() {
   const [fromAccountId, setFromAccountId] = useState('')
   const [toAccountId, setToAccountId] = useState('')
   const [savingAction, setSavingAction] = useState(false)
+  const [actionDone, setActionDone] = useState('')
 
   const assetAccounts = allAccounts.filter(a => a.type === 'asset')
   const incomeAccounts = allAccounts.filter(a => a.type === 'income')
@@ -126,41 +127,36 @@ export default function InvestmentsPage() {
   }
 
   const handleAction = async () => {
-    if (!amount || !date) return
+    if (!amount || !date || !action) return
     setSavingAction(true)
+    setActionDone('')
     const { data: { session } } = await supabase.auth.getSession()
-    if (!session) return
+    if (!session) { setSavingAction(false); alert('ログイン状態を確認できませんでした。もう一度お試しください。'); return }
     const amt = Number(amount)
+    const actionLabel = action === 'buy' ? '積立・買付' : action === 'sell' ? '売却' : '配当'
 
-    const { data: txn } = await supabase.from('transactions')
+    const { data: txn, error: txnError } = await supabase.from('transactions')
       .insert({ date, description: description || (action === 'buy' ? '買付' : action === 'sell' ? '売却' : '配当'), created_by: session.user.id, household_id: householdId })
       .select().single()
-    if (!txn) { setSavingAction(false); return }
+    if (txnError || !txn) { setSavingAction(false); alert('登録できませんでした。通信状態を確認して、もう一度お試しください。'); return }
 
-    if (action === 'buy') {
-      // 銀行 → 証券口座
-      await supabase.from('journal_entries').insert([
-        { transaction_id: txn.id, account_id: toAccountId, debit_amount: amt, credit_amount: 0 },
-        { transaction_id: txn.id, account_id: fromAccountId, debit_amount: 0, credit_amount: amt },
-      ])
-    } else if (action === 'sell') {
-      // 証券口座 → 銀行
-      await supabase.from('journal_entries').insert([
-        { transaction_id: txn.id, account_id: toAccountId, debit_amount: amt, credit_amount: 0 },
-        { transaction_id: txn.id, account_id: fromAccountId, debit_amount: 0, credit_amount: amt },
-      ])
-    } else if (action === 'dividend') {
-      // 配当: 銀行DR / 配当収入CR
-      await supabase.from('journal_entries').insert([
-        { transaction_id: txn.id, account_id: toAccountId, debit_amount: amt, credit_amount: 0 },
-        { transaction_id: txn.id, account_id: fromAccountId, debit_amount: 0, credit_amount: amt },
-      ])
+    // どの操作も「入金先が増えて、出金元（配当は収入科目）が減る／計上される」形の仕訳になる
+    const { error: entryError } = await supabase.from('journal_entries').insert([
+      { transaction_id: txn.id, account_id: toAccountId, debit_amount: amt, credit_amount: 0 },
+      { transaction_id: txn.id, account_id: fromAccountId, debit_amount: 0, credit_amount: amt },
+    ])
+    if (entryError) {
+      await supabase.from('transactions').delete().eq('id', txn.id)
+      setSavingAction(false)
+      alert('登録できませんでした。通信状態を確認して、もう一度お試しください。')
+      return
     }
 
     setAmount(''); setDescription(''); setFromAccountId(''); setToAccountId('')
     setDate(toDateStr(new Date()))
     setAction(null)
     setSavingAction(false)
+    setActionDone(`✓ ${actionLabel}を家計簿に登録しました（¥${amt.toLocaleString()}）。口座の残高にも反映されています。`)
     await fetchBalances(investAccountIds)
     await fetchHistory(investAccountIds, dividendAccountIds)
   }
@@ -182,6 +178,7 @@ export default function InvestmentsPage() {
             <p className="text-sm" style={{ color: 'var(--text3)' }}>
               どの口座が証券口座か選択してください。まだ口座を作っていない場合は、設定 → 資産科目から先に追加してください。
             </p>
+            <p className="text-xs" style={{ color: 'var(--text3)' }}>証券口座・配当収入科目の選択はこの端末だけに保存されます。別の端末では選び直しが必要です（登録した取引自体は家計簿に保存されます）。</p>
             <button onClick={() => setShowSetup(true)}
               className="w-full text-white rounded-xl py-3 text-sm font-medium"
               style={{ backgroundColor: 'var(--accent)' }}>設定する</button>
@@ -205,6 +202,7 @@ export default function InvestmentsPage() {
         {showSetup && (
           <div className="rounded-2xl border p-4 flex flex-col gap-4 md:max-w-lg md:mx-auto w-full" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--accent)' }}>
             <p className="text-sm font-medium flex items-center gap-1.5" style={{ color: 'var(--text)' }}><Settings size={14} />投資口座の設定</p>
+            <p className="text-xs" style={{ color: 'var(--text3)' }}>この選択はこの端末だけに保存されます。別の端末では選び直しが必要です（登録した取引自体は家計簿に保存されます）。</p>
             <div>
               <p className="text-xs mb-2" style={{ color: 'var(--text3)' }}>証券口座（資産科目から選択）</p>
               <div className="flex flex-col gap-1.5">
@@ -271,6 +269,11 @@ export default function InvestmentsPage() {
           </div>
         </div>
 
+        {actionDone && (
+          <p className="text-sm rounded-2xl border px-4 py-3 md:max-w-lg md:mx-auto w-full" role="status"
+            style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--accent)', color: 'var(--text)' }}>{actionDone}</p>
+        )}
+
         {/* クイックアクション */}
         <div className="grid grid-cols-3 gap-2 md:max-w-lg md:mx-auto w-full">
           {([
@@ -307,7 +310,7 @@ export default function InvestmentsPage() {
             <div className="flex items-center gap-2">
               <span style={{ color: 'var(--text3)' }}>¥</span>
               <input type="text" inputMode="numeric" value={amount ? Number(amount).toLocaleString() : ''} onChange={e => setAmount(e.target.value.replace(/[^0-9]/g, ''))}
-                placeholder="金額" className="flex-1 rounded-xl border px-3 py-2 text-sm outline-none placeholder:opacity-40"
+                placeholder={action === 'sell' ? '売却の受取額' : '金額'} className="flex-1 rounded-xl border px-3 py-2 text-sm outline-none placeholder:opacity-40"
                 style={inputStyle} />
             </div>
 
@@ -359,6 +362,13 @@ export default function InvestmentsPage() {
               </>
             )}
 
+            <p className="text-xs" style={{ color: 'var(--text3)' }}>
+              {action === 'buy'
+                ? '登録すると家計簿に取引が入り、引き落とし口座の残高が減って証券口座の残高が増えます（支出にはなりません）。'
+                : action === 'sell'
+                  ? '金額は売却で受け取る額を入れてください。登録すると家計簿に取引が入り、受取口座が増えて証券口座の残高が受け取り額の分だけ減ります。売却益・売却損は自動では計算されません。'
+                  : '登録すると家計簿に収入として入り、受取口座の残高が増えます。'}
+            </p>
             <button onClick={handleAction}
               disabled={savingAction || !amount || !fromAccountId || !toAccountId}
               className="w-full text-white rounded-xl py-2.5 text-sm font-medium disabled:opacity-40"
@@ -397,7 +407,7 @@ export default function InvestmentsPage() {
             })}
             {dividendAccountIds.length > 0 && (
               <div className="rounded-2xl border p-4" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
-                <p className="text-xs mb-2" style={{ color: 'var(--text3)' }}>配当収入（累計）</p>
+                <p className="text-xs mb-2" style={{ color: 'var(--text3)' }}>配当収入（表示中の履歴の合計）</p>
                 <p className="font-bold text-lg" style={{ color: '#22c55e' }}>
                   ¥{txns.filter(t => t.kind === 'dividend').reduce((s, t) => s + t.amount, 0).toLocaleString()}
                 </p>

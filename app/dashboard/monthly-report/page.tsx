@@ -51,7 +51,7 @@ function groupIndexOf(name: string): number {
 
 export default function MonthlyReportPage() {
   const router = useRouter()
-  const [month, setMonth] = useState('2026-08')
+  const [month, setMonth] = useState(() => { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}` })
   const [accounts, setAccounts] = useState<Account[]>([])
   const [entries, setEntries] = useState<Entry[]>([])
   const [loading, setLoading] = useState(true)
@@ -172,7 +172,7 @@ export default function MonthlyReportPage() {
   return (
     <Page>
       <Header
-        title="月次分析レポート"
+        title={`月次レポート（${title}）`}
         backPath="/dashboard/analytics"
         right={
           <button onClick={() => window.print()} className="no-print text-xs border rounded-lg px-3 py-1.5 flex items-center gap-1"
@@ -213,7 +213,7 @@ export default function MonthlyReportPage() {
             </section>
 
             <section className="rounded-2xl border p-4" style={cardStyle}>
-              <h2 className={sectionTitle}>直近6か月の収入・支出・収支</h2>
+              <h2 className={sectionTitle}>直近6か月の収入・支出・収支（{report.trend[0]?.month.replace('-', '年')}月〜{title}）</h2>
               <svg viewBox="0 0 640 300" className="w-full" style={printExact} role="img" aria-label="直近6か月の収入と支出の棒グラフ">
                 {report.trend.map((t, i) => {
                   const x = 40 + i * 100
@@ -255,14 +255,14 @@ export default function MonthlyReportPage() {
             </section>
 
             <section className="rounded-2xl border p-4" style={cardStyle}>
-              <h2 className={sectionTitle}>カテゴリ別支出</h2>
+              <h2 className={sectionTitle}>{title}の科目別支出</h2>
               {report.categories.length === 0 ? (
                 <p className="text-sm" style={{ color: 'var(--text3)' }}>この月の支出はありません。</p>
               ) : (
                 <>
                 {donutTotal > 0 && (
                   <div className="flex flex-col sm:flex-row items-center gap-4 mb-5">
-                    <svg viewBox="0 0 220 220" className="w-52 h-52 shrink-0" style={printExact} role="img" aria-label="カテゴリ別支出の円グラフ">
+                    <svg viewBox="0 0 220 220" className="w-52 h-52 shrink-0" style={printExact} role="img" aria-label="科目別支出の円グラフ">
                       <circle cx="110" cy="110" r={donutRadius} fill="none" stroke="#eef0ee" strokeWidth="36" />
                       {donutSlices.map(c => {
                         const length = Math.max(0, c.fraction * donutCircumference - 2)
@@ -308,8 +308,11 @@ export default function MonthlyReportPage() {
                 </div>
                 </>
               )}
+              {report.categories.some(c => c.total < 0) && (
+                <p className="text-xs mt-3" style={{ color: 'var(--text3)' }}>円グラフはプラスの科目だけを表示しています。値引き・返金でマイナスになった科目は下の表にだけ出ます。</p>
+              )}
               <table className="w-full text-sm mt-4">
-                <thead><tr><th className="text-left py-1">カテゴリ</th><th className="text-right py-1">金額</th><th className="text-right py-1">割合</th><th className="text-right py-1">前月比</th></tr></thead>
+                <thead><tr><th className="text-left py-1">科目</th><th className="text-right py-1">金額</th><th className="text-right py-1">支出合計に占める割合</th><th className="text-right py-1">前月との差額</th></tr></thead>
                 <tbody>
                   {report.categories.map(c => (
                     <tr key={c.name} className="border-t" style={{ borderColor: 'var(--border)' }}>
@@ -324,12 +327,13 @@ export default function MonthlyReportPage() {
             </section>
 
             <section className="rounded-2xl border p-4" style={cardStyle}>
-              <h2 className={sectionTitle}>大きな支出（20,000円以上）</h2>
+              <h2 className={sectionTitle}>{title}の大きな支出（明細1行が20,000円以上）</h2>
+              <p className="text-xs mb-2" style={{ color: 'var(--text3)' }}>支出科目の明細1行ごとの金額で判定しています（レシート1枚の合計ではありません）。</p>
               {report.large.length === 0 ? (
-                <p className="text-sm" style={{ color: 'var(--text3)' }}>20,000円以上の支出はありません。</p>
+                <p className="text-sm" style={{ color: 'var(--text3)' }}>明細1行が20,000円以上の支出はありません。</p>
               ) : (
                 <table className="w-full text-sm">
-                  <thead><tr><th className="text-left py-1">日付</th><th className="text-left py-1">摘要</th><th className="text-left py-1">科目</th><th className="text-right py-1">金額</th><th className="text-left py-1">メモ</th></tr></thead>
+                  <thead><tr><th className="text-left py-1">日付</th><th className="text-left py-1">内容</th><th className="text-left py-1">科目</th><th className="text-right py-1">金額</th><th className="text-left py-1">メモ</th></tr></thead>
                   <tbody>
                     {report.large.map((r, i) => (
                       <tr key={`${r.date}-${r.description}-${i}`} className="border-t" style={{ borderColor: 'var(--border)' }}>
@@ -346,7 +350,7 @@ export default function MonthlyReportPage() {
             </section>
 
             <section className="rounded-2xl border p-4" style={cardStyle}>
-              <h2 className={sectionTitle}>{title}末時点のBS要約</h2>
+              <h2 className={sectionTitle}>{title}末時点の資産・負債のまとめ</h2>
               {report.groupedAssets.map(g => (
                 <div key={g.label} className="mb-3">
                   <div className="flex justify-between text-sm font-bold">
@@ -368,7 +372,7 @@ export default function MonthlyReportPage() {
                   </div>
                 ))}
                 <div className="flex justify-between font-bold" style={{ color: '#b3544e' }}><span>負債合計</span><span className="tabular-nums">{yen(report.liabilityTotal)}</span></div>
-                <div className="flex justify-between font-bold text-base" style={{ color: '#466a86' }}><span>純資産</span><span className="tabular-nums">{yen(report.netAssets)}</span></div>
+                <div className="flex justify-between font-bold text-base" style={{ color: '#466a86' }}><span>純資産（資産合計−負債合計）</span><span className="tabular-nums">{yen(report.netAssets)}</span></div>
               </div>
             </section>
           </>

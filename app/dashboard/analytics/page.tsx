@@ -61,6 +61,7 @@ export default function AnalyticsPage() {
   const [trendCategoryIds, setTrendCategoryIds] = useState<string[]>([])
   const [trendCategoryData, setTrendCategoryData] = useState<Record<string, MonthlyData2[]>>({})
   const [trendLoading, setTrendLoading] = useState(false)
+  const [stackLoading, setStackLoading] = useState(false)
   const [monthlyExpenseStack, setMonthlyExpenseStack] = useState<StackMonth[]>([])
   const [monthlyIncomeStack, setMonthlyIncomeStack] = useState<StackMonth[]>([])
   const [monthlyAssetStack, setMonthlyAssetStack] = useState<StackMonth[]>([])
@@ -147,6 +148,13 @@ export default function AnalyticsPage() {
     else fetchStack()
   }, [tab, viewSection, trendCategoryIds, month, trendMonths])
 
+  // 資産・負債の「内訳」は積み上げデータの対象月分を使うので、内訳表示でも取得する
+  // （推移を一度も開かないと空表示になってしまうため）。科目一覧が届いた後にも取り直す
+  useEffect(() => {
+    if (viewSection === 'breakdown' && isBalanceTab) fetchStack()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, viewSection, month, trendMonths, assetAccounts, liabilityAccounts])
+
   // 支出・収入は「その月の動き」の合計、資産・負債は「月末時点の残高」を推移として見せる
   const fetchTrendCategoryData = async () => {
     setTrendLoading(true)
@@ -194,9 +202,10 @@ export default function AnalyticsPage() {
 
   // 0科目選択時の「全体の内訳・積み上げ」。支出・収入はその月の合計、資産・負債は月末残高を積み上げる
   const fetchStack = async () => {
+    setStackLoading(true)
     const accs = pickerAccounts
     const setter = tab === 'expense' ? setMonthlyExpenseStack : tab === 'income' ? setMonthlyIncomeStack : tab === 'asset' ? setMonthlyAssetStack : setMonthlyLiabilityStack
-    if (accs.length === 0) { setter([]); return }
+    if (accs.length === 0) { setter([]); setStackLoading(false); return }
     const months = buildTrendMonths()
     const ids = accs.map(a => a.id)
     const nameById: Record<string, string> = {}
@@ -257,6 +266,7 @@ export default function AnalyticsPage() {
       })
       setter(stackResult)
     }
+    setStackLoading(false)
   }
 
   const fetchAnalytics = async () => {
@@ -520,7 +530,7 @@ export default function AnalyticsPage() {
       .from('journal_entries')
       .select(`${col}, transactions!inner(id, date, description)`)
       .eq('account_id', accountId)
-      .gt(col, 0)
+      .neq(col, 0)
       .gte('transactions.date', `${month}-01`)
       .lte('transactions.date', monthEndStr(month))
       .order('transactions(date)', { ascending: false })
@@ -538,7 +548,7 @@ export default function AnalyticsPage() {
     setDetailLoadingName(null)
   }
 
-  const renderCategoryRow = (cat: CategoryTotal, denom: number) => {
+  const renderCategoryRow = (cat: CategoryTotal, denom: number, denomLabel = '合計の') => {
     const diff = cat.total - cat.prevTotal
     const hasBudget = cat.budget > 0
     const budgetPct = hasBudget ? Math.round((cat.total / cat.budget) * 100) : 0
@@ -569,10 +579,10 @@ export default function AnalyticsPage() {
           )}
         </div>
         <div className="flex justify-between text-xs mt-0.5">
-          <span style={{ color: 'var(--text3)' }}>{denom > 0 ? Math.round((cat.total / denom) * 100) : 0}%</span>
+          <span style={{ color: 'var(--text3)' }}>{denomLabel}{denom > 0 ? Math.round((cat.total / denom) * 100) : 0}%</span>
           {hasBudget && (
             <span style={{ color: budgetPct > 100 ? '#f87171' : 'var(--text3)' }}>
-              予算¥{cat.budget.toLocaleString()} ({budgetPct}%)
+              予算¥{cat.budget.toLocaleString()}（予算の{budgetPct}%）
             </span>
           )}
         </div>
@@ -598,7 +608,7 @@ export default function AnalyticsPage() {
                 {accountId && (
                   <button onClick={() => router.push(`/dashboard/ledger?account=${accountId}&month=${month}&from=analytics`)}
                     className="w-full text-center py-2 text-xs border-t" style={{ borderColor: 'var(--border)', color: 'var(--accent)', backgroundColor: 'var(--bg2)' }}>
-                    総勘定元帳で見る ›
+                    科目別の記録で見る ›
                   </button>
                 )}
               </>
@@ -629,7 +639,7 @@ export default function AnalyticsPage() {
               <button key={p} onClick={() => setSummaryPeriod(p)}
                 className="flex-1 py-1 font-medium"
                 style={{ backgroundColor: summaryPeriod === p ? 'var(--accent)' : 'transparent', color: summaryPeriod === p ? '#fff' : 'var(--text3)' }}>
-                {p === 'month' ? '今月' : `今年（${month.slice(0, 4)}年1月〜）`}
+                {p === 'month' ? '対象月' : `今年（${month.slice(0, 4)}年1月〜）`}
               </button>
             ))}
           </div>
@@ -639,6 +649,9 @@ export default function AnalyticsPage() {
             const bal = inc - exp
             return (
               <>
+                <p className="text-xs mb-2" style={{ color: 'var(--text3)' }}>
+                  {summaryPeriod === 'month' ? `${month.replace('-', '年')}月の収入・支出` : `${month.slice(0, 4)}年1月〜${Number(month.slice(5))}月の収入・支出（累計）`}
+                </p>
                 <div className="flex justify-between items-center mb-1">
                   <span className="text-xs" style={{ color: 'var(--text3)' }}>収入</span>
                   <span className="text-sm font-medium" style={{ color: 'var(--accent)' }}>¥{inc.toLocaleString()}</span>
@@ -691,12 +704,13 @@ export default function AnalyticsPage() {
                   {tab === 'asset' ? '資産科目別内訳' : '負債科目別内訳'}（{month.replace('-', '年')}月末時点）
                 </h2>
                 {balCats.length === 0 ? (
-                  <p className="text-center py-4" style={{ color: 'var(--text3)' }}>データがありません</p>
+                  <p className="text-center py-4" style={{ color: 'var(--text3)' }}>{stackLoading ? '読み込み中…' : 'プラスの残高がある科目はありません'}</p>
                 ) : (
                   <>
                     <div className="flex justify-center mb-4">{renderPieChart(balCats, undefined, balTotal)}</div>
+                    <p className="text-xs mb-3" style={{ color: 'var(--text3)' }}>円グラフと一覧はプラスの残高の科目だけを表示しています（残高が0円・マイナスの科目は出ません）。割合はプラスの残高合計に対するものです。</p>
                     <div className="flex flex-col gap-3">
-                      {balCats.map(cat => renderCategoryRow(cat, balTotal))}
+                      {balCats.map(cat => renderCategoryRow(cat, balTotal, 'プラスの残高合計の'))}
                     </div>
                   </>
                 )}
@@ -707,7 +721,7 @@ export default function AnalyticsPage() {
           <div className="rounded-2xl border p-4" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-xs font-medium" style={{ color: 'var(--text3)' }}>
-                {tab === 'expense' ? '支出科目別内訳' : '収入科目別内訳'}
+                {tab === 'expense' ? '支出科目別内訳' : '収入科目別内訳'}（{month.replace('-', '年')}月）
               </h2>
               <div className="flex rounded-lg overflow-hidden border text-xs" style={{ borderColor: 'var(--border)' }}>
                 {(['grouped', 'ranked'] as const).map(vm => (
@@ -725,7 +739,7 @@ export default function AnalyticsPage() {
               <>
                 <div className="flex justify-center mb-4">{renderPieChart(categoryTotals, groupLabelFor)}</div>
                 <div className="flex flex-col gap-3">
-                  {categoryTotals.map(cat => renderCategoryRow(cat, grandTotal))}
+                  {categoryTotals.map(cat => renderCategoryRow(cat, grandTotal, tab === 'expense' ? '支出合計の' : '収入合計の'))}
                 </div>
               </>
             ) : (() => {
@@ -746,13 +760,13 @@ export default function AnalyticsPage() {
                     <div key={groupName}>
                       <div className="flex justify-between items-center mb-2 pb-1.5 border-b" style={{ borderColor: 'var(--border)' }}>
                         <span className="text-sm font-bold" style={{ color: groupName === '特別費' ? '#b45309' : 'var(--text)' }}>{groupName}</span>
-                        <span className="text-sm font-bold" style={{ color: 'var(--text)' }}>¥{groupTotal.toLocaleString()}（{pct}%）</span>
+                        <span className="text-sm font-bold" style={{ color: 'var(--text)' }}>¥{groupTotal.toLocaleString()}（{tab === 'expense' ? '支出合計' : '収入合計'}の{pct}%）</span>
                       </div>
                       {groupCats.length === 0 ? (
                         <p className="text-xs text-center py-2" style={{ color: 'var(--text3)' }}>データなし</p>
                       ) : (
                         <div className="flex flex-col gap-3">
-                          {groupCats.map(cat => renderCategoryRow(cat, groupTotal))}
+                          {groupCats.map(cat => renderCategoryRow(cat, groupTotal, `${groupName}合計の`))}
                         </div>
                       )}
                     </div>
@@ -801,7 +815,10 @@ export default function AnalyticsPage() {
                 <h3 className="text-xs font-medium mb-3" style={{ color: 'var(--text3)' }}>
                   {tab === 'expense' ? '全体の推移（支出の内訳・積み上げ）' : tab === 'income' ? '全体の推移（収入の内訳・積み上げ）' : tab === 'asset' ? '資産の内訳（月末残高・積み上げ）' : '負債の内訳（月末残高・積み上げ）'}
                 </h3>
-                {renderStackedBar(stackByTab[tab])}
+                {stackLoading && stackByTab[tab].length === 0
+                  ? <p className="text-sm text-center py-10" style={{ color: 'var(--text2)' }} role="status">読み込み中…</p>
+                  : renderStackedBar(stackByTab[tab])}
+                {isBalanceTab && <p className="text-xs mt-2" style={{ color: 'var(--text3)' }}>積み上げはプラスの残高の科目だけです（0円・マイナスの科目は含まれません）。</p>}
               </>
             ) : trendLoading ? (
               <p className="text-sm text-center py-10" style={{ color: 'var(--text2)' }} role="status">読み込み中…</p>
