@@ -13,7 +13,7 @@ const TABS = [
 ] as const
 
 const INPUT_MENU = [
-  { icon: ScanText, label: 'レシートを入力', path: '/dashboard/new/receipt' },
+  { icon: ScanText, label: '仕訳入力', path: '/dashboard/new/receipt' },
   { icon: RefreshCw, label: '定期支払を入力', path: '/dashboard/recurring' },
   { icon: CreditCard, label: 'クレカ引き落としを入力', path: '/dashboard/credit-payment' },
 ] as const
