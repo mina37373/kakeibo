@@ -712,7 +712,7 @@ function ReceiptInputContent() {
 
   return (
     <Page>
-      <Header title={editId ? '取引を編集' : '収支を入力'} backPath={editId ? `/dashboard/transactions/${editId}${fromQuery}` : '/dashboard'} />
+      <Header title={editId ? '取引を編集' : '仕訳入力'} backPath={editId ? `/dashboard/transactions/${editId}${fromQuery}` : '/dashboard'} />
       <main className="max-w-lg mx-auto p-4 flex flex-col gap-4">
 
         {/* 支出/収入/振替 切り替え */}
