@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation'
 
 export function Page({ children }: { children: React.ReactNode }) {
   return (
-    <div className="min-h-screen" style={{ backgroundColor: 'var(--bg)', color: 'var(--text)' }}>
+    <div className="min-h-screen" style={{ color: 'var(--text)' }}>
       {children}
     </div>
   )
@@ -24,13 +24,14 @@ export function Header({ title, backPath, onBack, right }: { title: string; back
   }
   return (
     <header
-      className="px-4 py-2.5 flex items-center gap-2 border-b sticky top-0 z-10"
-      style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
+      className="px-4 py-2.5 flex items-center gap-2 border-b sticky top-0 z-10 backdrop-blur-md"
+      style={{ backgroundColor: 'color-mix(in srgb, var(--bg) 86%, transparent)', borderColor: 'var(--border)' }}
     >
       {(backPath || onBack) && (
-        <button onClick={handleBack} aria-label="戻る" style={{ color: 'var(--text2)' }} className="text-xl w-11 h-11 shrink-0 flex items-center justify-center rounded-xl active:opacity-60">←</button>
+        <button onClick={handleBack} aria-label="戻る" className="text-lg w-11 h-11 shrink-0 flex items-center justify-center rounded-full border active:opacity-60"
+          style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)', color: 'var(--text2)' }}>←</button>
       )}
-      <h1 className="font-bold flex-1 min-w-0 truncate" style={{ color: 'var(--text)' }}>{title}</h1>
+      <h1 className="text-[17px] font-bold tracking-[0.01em] flex-1 min-w-0 truncate" style={{ color: 'var(--text)' }}>{title}</h1>
       {right && <div className="shrink-0">{right}</div>}
     </header>
   )
@@ -39,8 +40,7 @@ export function Header({ title, backPath, onBack, right }: { title: string; back
 export function Card({ children, className = '' }: { children: React.ReactNode; className?: string }) {
   return (
     <div
-      className={`rounded-2xl border p-4 ${className}`}
-      style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}
+      className={`card-surface rounded-[20px] border p-5 ${className}`}
     >
       {children}
     </div>
@@ -59,14 +59,14 @@ export function Btn({
   className?: string
 }) {
   const bg = variant === 'primary' ? 'var(--accent)' : variant === 'danger' ? '#ef4444' : variant === 'success' ? '#22c55e' : 'var(--bg3)'
-  const py = size === 'sm' ? 'min-h-[44px] px-3.5 text-[13px]' : size === 'lg' ? 'min-h-[56px] px-6 text-sm' : 'min-h-[48px] px-4 text-sm'
+  const py = size === 'sm' ? 'min-h-[44px] px-4 text-[13px]' : size === 'lg' ? 'min-h-[56px] px-6 text-[15px]' : 'min-h-[50px] px-5 text-sm'
   return (
     <button
       type={type}
       onClick={onClick}
       disabled={disabled}
-      className={`rounded-xl font-medium transition active:scale-[0.98] disabled:opacity-50 ${py} ${className}`}
-      style={{ backgroundColor: bg, color: variant === 'ghost' ? 'var(--text)' : '#fff' }}
+      className={`rounded-full font-semibold transition active:scale-[0.98] disabled:opacity-50 ${variant === 'ghost' ? 'border' : 'shadow-sm'} ${py} ${className}`}
+      style={{ backgroundColor: bg, borderColor: 'var(--border)', color: variant === 'ghost' ? 'var(--text)' : '#fff' }}
     >
       {children}
     </button>
@@ -84,22 +84,16 @@ export function Input({
   required?: boolean
   rows?: number
 }) {
-  const style = {
-    backgroundColor: 'var(--bg3)',
-    borderColor: 'var(--border)',
-    color: 'var(--text)',
-  }
   return (
     <div>
-      {label && <label className="block text-[13px] font-medium mb-1.5" style={{ color: 'var(--text2)' }}>{label}</label>}
+      {label && <label className="block text-[13px] font-semibold mb-2" style={{ color: 'var(--text2)' }}>{label}</label>}
       {rows ? (
         <textarea
           value={value}
           onChange={e => onChange(e.target.value)}
           placeholder={placeholder}
           rows={rows}
-          className="w-full rounded-xl border px-4 py-3 min-h-[48px] text-sm outline-none placeholder:opacity-55"
-          style={style}
+          className="field w-full px-4 py-3 min-h-[52px] text-sm placeholder:opacity-55"
         />
       ) : (
         <input
@@ -108,8 +102,7 @@ export function Input({
           onChange={e => onChange(e.target.value)}
           placeholder={placeholder}
           required={required}
-          className="w-full rounded-xl border px-4 py-3 min-h-[48px] text-sm outline-none placeholder:opacity-55"
-          style={style}
+          className="field w-full px-4 py-3 min-h-[52px] text-sm placeholder:opacity-55"
         />
       )}
     </div>
@@ -126,12 +119,11 @@ export function Select({
 }) {
   return (
     <div>
-      {label && <label className="block text-[13px] font-medium mb-1.5" style={{ color: 'var(--text2)' }}>{label}</label>}
+      {label && <label className="block text-[13px] font-semibold mb-2" style={{ color: 'var(--text2)' }}>{label}</label>}
       <select
         value={value}
         onChange={e => onChange(e.target.value)}
-        className="w-full rounded-xl border px-3 py-3 min-h-[48px] text-sm outline-none"
-        style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: 'var(--text)' }}
+        className="field w-full px-4 py-3 min-h-[52px] text-sm"
       >
         {children}
       </select>

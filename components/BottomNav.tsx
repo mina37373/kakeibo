@@ -36,15 +36,19 @@ export function BottomNav() {
 
   return (
     <>
+      {/* 浮遊する下部ナビ: 画面端から少し浮かせた丸いバー。選択中はピルで示す */}
       <nav
-        className="no-print fixed bottom-0 left-0 right-0 z-20 flex"
-        style={{
-          backgroundColor: 'var(--bg2)',
-          borderTop: '1px solid var(--border)',
-          paddingBottom: 'env(safe-area-inset-bottom)',
-        }}
+        className="no-print fixed bottom-0 left-0 right-0 z-20 px-3"
+        style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 10px)' }}
       >
-        <div className="max-w-lg md:max-w-2xl mx-auto flex w-full">
+        <div
+          className="max-w-lg md:max-w-2xl mx-auto flex w-full rounded-[26px] border px-1.5 py-1.5 backdrop-blur-md"
+          style={{
+            backgroundColor: 'color-mix(in srgb, var(--bg2) 92%, transparent)',
+            borderColor: 'var(--border)',
+            boxShadow: 'var(--shadow-float)',
+          }}
+        >
           {TABS.map(tab => {
             const active = isActive(tab.path)
             const isInput = tab.path === '/dashboard/new/receipt'
@@ -53,22 +57,29 @@ export function BottomNav() {
               <button
                 key={tab.path}
                 onClick={() => isInput ? setShowInputMenu(true) : router.push(tab.path)}
-                className="flex-1 flex flex-col items-center justify-center gap-0.5 min-h-[64px] py-2.5 active:opacity-70"
+                aria-current={active && !isInput ? 'page' : undefined}
+                className="flex-1 flex flex-col items-center justify-center gap-1 min-h-[60px] py-1.5 rounded-[20px] active:opacity-70"
               >
                 <span
                   className="flex items-center justify-center rounded-full transition-colors"
                   style={{
-                    width: isInput ? 34 : 26,
-                    height: isInput ? 34 : 26,
-                    backgroundColor: isInput ? 'var(--accent)' : active ? 'var(--bg3)' : 'transparent',
+                    width: isInput ? 44 : 52,
+                    height: isInput ? 36 : 30,
+                    backgroundColor: isInput ? 'var(--accent)' : active ? 'var(--accent-soft)' : 'transparent',
                     color: isInput ? '#fff' : active ? 'var(--accent)' : 'var(--text3)',
+                    boxShadow: isInput
+                      ? '0 6px 14px color-mix(in srgb, var(--accent) 38%, transparent)'
+                      : 'none',
                   }}
                 >
-                  <Icon size={isInput ? 19 : 16} strokeWidth={2} />
+                  <Icon size={isInput ? 20 : 19} strokeWidth={active || isInput ? 2.4 : 2} />
                 </span>
                 <span
-                  className="text-[11px] font-medium"
-                  style={{ color: active ? 'var(--accent)' : 'var(--text3)' }}
+                  className="text-[11px] leading-none"
+                  style={{
+                    color: active || isInput ? 'var(--accent)' : 'var(--text3)',
+                    fontWeight: active || isInput ? 700 : 500,
+                  }}
                 >
                   {tab.label}
                 </span>
@@ -80,41 +91,47 @@ export function BottomNav() {
 
       {showInputMenu && (
         <div
-          className="no-print fixed inset-0 z-30 flex items-end justify-center"
-          style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}
+          className="no-print backdrop-enter fixed inset-0 z-30 flex items-end justify-center px-3"
+          style={{ backgroundColor: 'rgba(30, 40, 30, 0.42)', backdropFilter: 'blur(2px)' }}
           onClick={() => setShowInputMenu(false)}
         >
           <div
-            className="w-full max-w-lg md:max-w-2xl rounded-t-3xl p-4"
-            style={{ backgroundColor: 'var(--bg2)', paddingBottom: 'calc(env(safe-area-inset-bottom) + 1rem)' }}
+            className="sheet-enter w-full max-w-lg md:max-w-2xl rounded-[28px] border p-5 mb-3"
+            style={{
+              backgroundColor: 'var(--bg2)',
+              borderColor: 'var(--border)',
+              boxShadow: 'var(--shadow-float)',
+              paddingBottom: 'calc(env(safe-area-inset-bottom) + 1.25rem)',
+            }}
             onClick={e => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between mb-3 px-1">
-              <p className="text-sm font-bold" style={{ color: 'var(--text)' }}>何を入力しますか？</p>
-              <button onClick={() => setShowInputMenu(false)} style={{ color: 'var(--text3)' }}>
+            <div className="mx-auto mb-4 h-1.5 w-10 rounded-full" style={{ backgroundColor: 'var(--bg3)' }} />
+            <div className="flex items-center justify-between mb-4 px-1">
+              <p className="text-base font-bold" style={{ color: 'var(--text)' }}>何を入力しますか？</p>
+              <button onClick={() => setShowInputMenu(false)} aria-label="閉じる"
+                className="w-11 h-11 rounded-full flex items-center justify-center shrink-0"
+                style={{ color: 'var(--text3)', backgroundColor: 'var(--bg3)' }}>
                 <X size={18} />
               </button>
             </div>
-            <div className="rounded-2xl border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
-              {INPUT_MENU.map((item, i) => {
+            <div className="flex flex-col gap-2.5">
+              {INPUT_MENU.map(item => {
                 const Icon = item.icon
                 return (
                   <button
                     key={item.path}
                     onClick={() => { setShowInputMenu(false); router.push(item.path) }}
-                    className="w-full px-4 py-4 min-h-[56px] flex items-center gap-3 active:opacity-70 transition-opacity"
-                    style={{ borderTop: i > 0 ? '1px solid var(--border)' : 'none' }}
+                    className="w-full px-4 py-3.5 min-h-[64px] flex items-center gap-3.5 rounded-2xl border text-left active:opacity-70 transition-opacity"
+                    style={{ borderColor: 'var(--border)', backgroundColor: 'var(--accent-softer)' }}
                   >
                     <span
-                      className="flex items-center justify-center rounded-full shrink-0"
-                      style={{ width: 36, height: 36, backgroundColor: 'var(--bg3)', color: 'var(--accent)' }}
+                      className="flex items-center justify-center rounded-2xl shrink-0"
+                      style={{ width: 44, height: 44, backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
                     >
-                      <Icon size={17} />
+                      <Icon size={20} />
                     </span>
-                    <div className="flex-1 min-w-0 text-left">
-                      <p className="text-sm font-medium" style={{ color: 'var(--text)' }}>{item.label}</p>
-                    </div>
-                    <span className="text-sm" style={{ color: 'var(--text3)' }}>›</span>
+                    <span className="flex-1 min-w-0 text-[15px] font-semibold" style={{ color: 'var(--text)' }}>{item.label}</span>
+                    <span className="text-base shrink-0" style={{ color: 'var(--text3)' }}>›</span>
                   </button>
                 )
               })}

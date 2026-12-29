@@ -81,7 +81,7 @@ function TransactionDetailContent() {
   if (!txn) return <Page><p className="text-center py-12" style={{ color: 'var(--text3)' }}>取引が見つかりません</p></Page>
 
   const { amount, type } = getAmountFromEntries(txn.journal_entries)
-  const amountColor = type === 'income' ? 'var(--accent)' : 'var(--text)'
+  const amountColor = type === 'income' ? '#15803d' : type === 'transfer' ? '#64748b' : '#dc2626'
   const typeLabel = type === 'income' ? '収入' : type === 'transfer' ? '振替' : '支出'
 
   return (
@@ -93,34 +93,34 @@ function TransactionDetailContent() {
           const editPath = (isReceipt ? `/dashboard/new/receipt?edit=${txn.id}` : `/dashboard/new?edit=${txn.id}`) + fromQuery
           return (
             <button onClick={() => router.push(editPath)}
-              className="text-xs border rounded-lg px-3 py-1.5 flex items-center gap-1"
-              style={{ color: 'var(--text3)', borderColor: 'var(--border)' }}>
+              className="text-xs font-semibold border rounded-full px-3.5 min-h-[44px] flex items-center gap-1.5"
+              style={{ color: 'var(--text2)', borderColor: 'var(--border)', backgroundColor: 'var(--bg2)' }}>
               <Pencil size={12} />編集
             </button>
           )
         })()
       } />
 
-      <main className="max-w-lg mx-auto p-4 flex flex-col gap-4">
+      <main className="max-w-lg mx-auto px-4 py-5 flex flex-col gap-5">
 
         <>
-            <div className="rounded-2xl border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
-              <div className="px-4 py-3 border-b flex items-center justify-between" style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)' }}>
+            <div className="card-surface rounded-[20px] border overflow-hidden">
+              <div className="px-5 py-4 border-b flex items-center justify-between gap-3" style={{ backgroundColor: 'var(--accent-softer)', borderColor: 'var(--border)' }}>
                 <div className="min-w-0">
-                  <p className="text-sm font-bold truncate" style={{ color: 'var(--text)' }}>{txn.description || '（内容なし）'}</p>
-                  <p className="text-xs" style={{ color: 'var(--text3)' }}>{txn.date} · {typeLabel}{txn.memo ? ` · ${txn.memo}` : ''}</p>
+                  <p className="text-base font-bold truncate" style={{ color: 'var(--text)' }}>{txn.description || '（内容なし）'}</p>
+                  <p className="text-xs tabular-nums mt-0.5" style={{ color: 'var(--text3)' }}>{txn.date} · {typeLabel}{txn.memo ? ` · ${txn.memo}` : ''}</p>
                 </div>
-                <p className="text-lg font-bold shrink-0 ml-2" style={{ color: amountColor }}>
+                <p className="text-[24px] leading-tight font-extrabold tabular-nums tracking-tight shrink-0" style={{ color: amountColor }}>
                   {type === 'income' ? '+' : type === 'transfer' ? '' : '-'}¥{amount.toLocaleString()}
                 </p>
               </div>
 
               {/* 種別に合わせた見出し（内部的には借方・貸方） */}
               <div className="grid grid-cols-2 border-b" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg2)' }}>
-                <div className="px-3 py-1.5 text-xs font-medium" style={{ color: 'var(--text3)' }}>
+                <div className="px-4 py-2.5 text-xs font-bold" style={{ color: 'var(--text3)' }}>
                   {type === 'expense' ? '支出の科目' : type === 'income' ? '入金先・控除' : '入金先'}
                 </div>
-                <div className="px-3 py-1.5 text-xs font-medium border-l" style={{ color: 'var(--text3)', borderColor: 'var(--border)' }}>
+                <div className="px-4 py-2.5 text-xs font-bold border-l" style={{ color: 'var(--text3)', borderColor: 'var(--border)' }}>
                   {type === 'expense' ? '支払い方法' : type === 'income' ? '収入の科目' : '出金元'}
                 </div>
               </div>
@@ -154,12 +154,12 @@ function TransactionDetailContent() {
                       <div key={i} className="border-b last:border-b-0" style={{ borderColor: 'var(--border)' }}>
                         <div className="grid grid-cols-2">
                           {/* 借方グループ */}
-                          <div className="px-3 py-2.5">
+                          <div className="px-4 py-3">
                             {dg ? (
                               <div>
                                 <div className="flex items-center justify-between gap-1">
-                                  <p className="text-xs font-medium" style={{ color: 'var(--text)' }}>{dg.name}</p>
-                                  <p className="text-xs" style={{ color: 'var(--text3)' }}>¥{dg.total.toLocaleString()}</p>
+                                  <p className="text-[13px] font-semibold" style={{ color: 'var(--text)' }}>{dg.name}</p>
+                                  <p className="text-[13px] font-bold tabular-nums shrink-0" style={{ color: 'var(--text2)' }}>¥{dg.total.toLocaleString()}</p>
                                 </div>
                                 {dg.items.length === 1 && dg.items[0].memo && (
                                   <p className="text-xs mt-0.5" style={{ color: 'var(--text3)' }}>{dg.items[0].memo}</p>
@@ -168,11 +168,11 @@ function TransactionDetailContent() {
                             ) : null}
                           </div>
                           {/* 貸方グループ */}
-                          <div className="px-3 py-2.5 border-l" style={{ borderColor: 'var(--border)' }}>
+                          <div className="px-4 py-3 border-l" style={{ borderColor: 'var(--border)' }}>
                             {cg ? (
                               <div className="flex items-center justify-between gap-1">
-                                <p className="text-xs font-medium" style={{ color: 'var(--text)' }}>{cg.name}</p>
-                                <p className="text-xs" style={{ color: 'var(--text3)' }}>¥{cg.total.toLocaleString()}</p>
+                                <p className="text-[13px] font-semibold" style={{ color: 'var(--text)' }}>{cg.name}</p>
+                                <p className="text-[13px] font-bold tabular-nums shrink-0" style={{ color: 'var(--text2)' }}>¥{cg.total.toLocaleString()}</p>
                               </div>
                             ) : null}
                           </div>
@@ -184,7 +184,7 @@ function TransactionDetailContent() {
                               {dg.items.map((item, j) => (
                                 <div key={j} className="flex justify-between items-center py-1">
                                   <p className="text-xs" style={{ color: 'var(--text3)' }}>{item.memo || `明細${j + 1}`}</p>
-                                  <p className="text-xs" style={{ color: 'var(--text3)' }}>¥{item.debit_amount.toLocaleString()}</p>
+                                  <p className="text-xs tabular-nums shrink-0" style={{ color: 'var(--text3)' }}>¥{item.debit_amount.toLocaleString()}</p>
                                 </div>
                               ))}
                             </div>
@@ -198,15 +198,15 @@ function TransactionDetailContent() {
               </div>
 
               {/* 登録日時 */}
-              <div className="px-4 py-2 border-t" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg3)' }}>
-                <p className="text-[10px]" style={{ color: 'var(--text3)' }}>登録日時: {new Date(txn.created_at).toLocaleString('ja-JP')}</p>
+              <div className="px-5 py-2.5 border-t" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg3)' }}>
+                <p className="text-[11px] tabular-nums" style={{ color: 'var(--text3)' }}>登録日時: {new Date(txn.created_at).toLocaleString('ja-JP')}</p>
               </div>
             </div>
 
             {txn.receipt_url && (
-              <div className="rounded-2xl border p-4" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
-                <h2 className="text-xs font-medium mb-2" style={{ color: 'var(--text3)' }}>レシート</h2>
-                <img src={txn.receipt_url} alt="レシート" className="w-full rounded-xl cursor-pointer" onClick={() => setLightbox(true)} />
+              <div className="card-surface rounded-[20px] border p-5">
+                <h2 className="text-[13px] font-bold mb-3" style={{ color: 'var(--text2)' }}>レシート</h2>
+                <img src={txn.receipt_url} alt="レシート" className="w-full rounded-2xl cursor-pointer" onClick={() => setLightbox(true)} />
               </div>
             )}
           </>
@@ -220,8 +220,8 @@ function TransactionDetailContent() {
           })
           router.push(`/dashboard/new?${params.toString()}`)
         }}
-          className="w-full rounded-2xl py-3 text-sm font-medium border flex items-center justify-center gap-1.5"
-          style={{ borderColor: 'var(--border)', color: 'var(--text2)' }}>
+          className="w-full rounded-full min-h-[52px] py-3 text-sm font-semibold border flex items-center justify-center gap-1.5"
+          style={{ borderColor: 'var(--border)', color: 'var(--text2)', backgroundColor: 'var(--bg2)' }}>
           <Copy size={14} />内容・金額・メモを引き継いで登録
         </button>
         <p className="text-xs text-center -mt-2" style={{ color: 'var(--text3)' }}>
@@ -229,8 +229,8 @@ function TransactionDetailContent() {
         </p>
 
         <button onClick={handleDelete}
-          className="w-full rounded-2xl py-3 text-sm font-medium border"
-          style={{ borderColor: '#ef4444', color: '#ef4444' }}>
+          className="w-full rounded-full min-h-[52px] py-3 text-sm font-semibold border"
+          style={{ borderColor: '#f3b8b8', color: '#b91c1c', backgroundColor: 'rgba(220, 38, 38, 0.06)' }}>
           この取引を削除
         </button>
       </main>

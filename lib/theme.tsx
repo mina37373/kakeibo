@@ -7,8 +7,8 @@ export type ThemeId = string
 export const THEMES: { id: string; label: string; preview: string; category: string; vars: Record<string, string> }[] = [
   // --- ボタニカル系 ---
   {
-    id: 'herb', label: 'ハーブ', preview: '#eef3e6', category: 'ボタニカル',
-    vars: { '--bg': '#f8faf3', '--bg2': '#ffffff', '--bg3': '#edf3e4', '--border': '#d8e2cc', '--text': '#2e3a2a', '--text2': '#5c6e57', '--text3': '#5f7358', '--accent': '#6d8f5f' },
+    id: 'herb', label: 'ハーブ', preview: 'linear-gradient(135deg, #fdfef9 0%, #eef3e2 55%, #a9c39a 100%)', category: 'ボタニカル',
+    vars: { '--bg': '#f8faf2', '--bg2': '#ffffff', '--bg3': '#edf3e2', '--border': '#d9e4cb', '--text': '#2d3829', '--text2': '#52614d', '--text3': '#5f7157', '--accent': '#55744a' },
   },
   {
     id: 'lavender', label: 'ラベンダー', preview: 'linear-gradient(135deg, #f4eef9 0%, #e2d4ef 55%, #b7a6d3 100%)', category: 'ボタニカル',
@@ -24,8 +24,8 @@ export const THEMES: { id: string; label: string; preview: string; category: str
   },
   // --- ライト系 ---
   {
-    id: 'light', label: 'クリーン', preview: '#f1f5f9', category: 'ライト',
-    vars: { '--bg': '#f1f5f9', '--bg2': '#ffffff', '--bg3': '#e9eef4', '--border': '#e2e8f0', '--text': '#0f172a', '--text2': '#475569', '--text3': '#64748b', '--accent': '#3b82f6' },
+    id: 'light', label: 'クリーン', preview: 'linear-gradient(135deg, #ffffff 0%, #eef2ec 55%, #9db8a4 100%)', category: 'ライト',
+    vars: { '--bg': '#f6f8f4', '--bg2': '#ffffff', '--bg3': '#ebf0e8', '--border': '#dde5da', '--text': '#232b24', '--text2': '#4c5a4f', '--text3': '#5a6a5e', '--accent': '#4e7a5c' },
   },
   {
     id: 'light-warm', label: 'ウォーム', preview: '#faf8f5', category: 'ライト',

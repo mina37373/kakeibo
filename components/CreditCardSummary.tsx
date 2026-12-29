@@ -173,16 +173,16 @@ function DetailList({ details, detailLoading, onDetailClick }: {
         <p className="text-xs text-center py-3" style={{ color: 'var(--text3)' }}>明細なし</p>
       ) : details.map(d => (
         <div key={d.key} onClick={() => onDetailClick(d.txnId)}
-          className="flex justify-between items-center px-3 py-2 border-t cursor-pointer active:opacity-70"
+          className="flex justify-between items-center gap-3 px-4 py-3 min-h-[52px] border-t cursor-pointer active:opacity-70"
           style={{ borderColor: 'var(--border)' }}>
           <div className="min-w-0">
-            <p className="text-xs font-medium truncate" style={{ color: 'var(--text)' }}>{d.description || '（内容なし）'}</p>
-            <p className="text-xs" style={{ color: 'var(--text3)' }}>{d.date}</p>
+            <p className="text-[13px] font-semibold truncate" style={{ color: 'var(--text)' }}>{d.description || '（内容なし）'}</p>
+            <p className="text-[11px] tabular-nums" style={{ color: 'var(--text3)' }}>{d.date}</p>
           </div>
-          <div className="shrink-0 ml-2 text-right">
-            <p className="text-xs font-medium" style={{ color: 'var(--text2)' }}>¥{(d.totalAmount ?? d.amount).toLocaleString()}</p>
+          <div className="shrink-0 text-right">
+            <p className="text-sm font-bold tabular-nums" style={{ color: 'var(--text)' }}>¥{(d.totalAmount ?? d.amount).toLocaleString()}</p>
             {d.totalAmount !== undefined && d.amount !== d.totalAmount && (
-              <p className="text-[10px]" style={{ color: 'var(--text3)' }}>未払い残り ¥{d.amount.toLocaleString()}</p>
+              <p className="text-[11px] tabular-nums" style={{ color: 'var(--text3)' }}>未払い残り ¥{d.amount.toLocaleString()}</p>
             )}
           </div>
         </div>
@@ -217,22 +217,22 @@ function CardCycleInfo({ pending, open, card, pendingCycleBalances, openCycleBal
   const carryOverAmt = Math.max(0, pendingAmt - latestOnlyAmt)
   return (
     <div className="flex flex-col gap-3">
-      <div className="rounded-xl border overflow-hidden" style={{ borderColor: pendingAmt > 0 ? '#f87171' : 'var(--border)' }}>
+      <div className="rounded-2xl border overflow-hidden" style={{ borderColor: pendingAmt > 0 ? '#f3b8b8' : 'var(--border)' }}>
         <div
           onClick={pendingAmt > 0 ? onTogglePending : undefined}
-          className="p-3"
-          style={{ backgroundColor: 'var(--bg3)', cursor: pendingAmt > 0 ? 'pointer' : 'default' }}
+          className="px-4 py-3.5"
+          style={{ backgroundColor: pendingAmt > 0 ? 'color-mix(in srgb, #dc2626 6%, var(--bg2))' : 'var(--bg3)', cursor: pendingAmt > 0 ? 'pointer' : 'default' }}
         >
-          <div className="flex items-center justify-between mb-1">
-            <span className="text-xs font-semibold flex items-center gap-1" style={{ color: pendingAmt > 0 ? '#f87171' : 'var(--text3)' }}>
-              <Bell size={13} />次回引き落とし予定（締まっている未払い分）
-              {pendingAmt > 0 && <span className="text-[10px]">{pendingExpanded ? '▲' : '▼'}</span>}
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold flex items-center gap-1.5" style={{ color: pendingAmt > 0 ? '#b91c1c' : 'var(--text3)' }}>
+              <Bell size={14} />次回引き落とし予定（締まっている未払い分）
             </span>
-            <span className="text-base font-bold" style={{ color: pendingAmt > 0 ? '#f87171' : 'var(--text3)' }}>
-              ¥{pendingAmt.toLocaleString()}
-            </span>
+            {pendingAmt > 0 && <span className="text-[11px] shrink-0" style={{ color: 'var(--text3)' }}>{pendingExpanded ? '▲' : '▼'}</span>}
           </div>
-          <span className="text-xs" style={{ color: 'var(--text3)' }}>
+          <p className="text-[26px] leading-tight font-extrabold tabular-nums tracking-tight mt-1" style={{ color: pendingAmt > 0 ? '#b91c1c' : 'var(--text3)' }}>
+            ¥{pendingAmt.toLocaleString()}
+          </p>
+          <span className="text-xs tabular-nums" style={{ color: 'var(--text3)' }}>
             対象期間：{pending.periodLabel}の利用分 → {pending.paymentLabel}に引き落とし予定
           </span>
           {carryOverAmt > 0 && (
@@ -243,24 +243,24 @@ function CardCycleInfo({ pending, open, card, pendingCycleBalances, openCycleBal
         </div>
         {pendingExpanded && <DetailList details={pendingDetails} detailLoading={pendingDetailLoading} onDetailClick={onDetailClick} />}
       </div>
-      <div className="rounded-xl border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
+      <div className="rounded-2xl border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
         <div
           onClick={openAmt !== 0 ? onToggleOpen : undefined}
-          className="p-3"
+          className="px-4 py-3.5"
           style={{ cursor: openAmt !== 0 ? 'pointer' : 'default' }}
         >
-          <div className="flex justify-between items-center">
-            <span className="text-xs flex items-center gap-1" style={{ color: 'var(--text3)' }}>
+          <div className="flex justify-between items-center gap-2">
+            <span className="text-xs font-semibold tabular-nums" style={{ color: 'var(--text3)' }}>
               まだ締まっていない利用分（{open.periodLabel}）
-              {openAmt !== 0 && <span className="text-[10px]">{openExpanded ? '▲' : '▼'}</span>}
             </span>
-            <span className="text-sm font-medium" style={{ color: 'var(--text2)' }}>¥{openAmt.toLocaleString()}</span>
+            {openAmt !== 0 && <span className="text-[11px] shrink-0" style={{ color: 'var(--text3)' }}>{openExpanded ? '▲' : '▼'}</span>}
           </div>
-          <span className="text-xs" style={{ color: 'var(--text3)' }}>→ {open.paymentLabel}に引き落とし予定</span>
+          <p className="text-lg leading-tight font-bold tabular-nums mt-0.5" style={{ color: 'var(--text2)' }}>¥{openAmt.toLocaleString()}</p>
+          <span className="text-xs tabular-nums" style={{ color: 'var(--text3)' }}>→ {open.paymentLabel}に引き落とし予定</span>
         </div>
         {openExpanded && <DetailList details={openDetails} detailLoading={openDetailLoading} onDetailClick={onDetailClick} />}
       </div>
-      <div className="text-xs" style={{ color: 'var(--text3)' }}>
+      <div className="text-[11px] tabular-nums px-1" style={{ color: 'var(--text3)' }}>
         毎月{card.closing_day}日締め / 翌月{card.payment_day}日払い
       </div>
     </div>
@@ -409,16 +409,22 @@ export function CreditCardSummaryList({ highlightCardId }: { highlightCardId?: s
         const open = card.closing_day && card.payment_day ? getOpenCycle(card.closing_day, card.payment_day) : null
         const debitBankName = card.debit_pm_id ? (bankAccounts.find(b => b.id === card.debit_pm_id)?.name ?? null) : null
         return (
-          <div key={card.id} id={`card-${card.id}`} className="rounded-2xl border p-4"
-            style={{ backgroundColor: 'var(--bg2)', borderColor: card.id === highlightCardId ? 'var(--accent)' : 'var(--border)' }}>
-            <div className="flex items-center justify-between mb-3">
-              <div>
-                <p className="font-medium text-sm flex items-center gap-1.5" style={{ color: 'var(--text)' }}><CreditCardIcon size={15} />{card.name}</p>
-                {debitBankName && <p className="text-xs flex items-center gap-1" style={{ color: 'var(--text3)' }}><Landmark size={11} />{debitBankName}</p>}
+          <div key={card.id} id={`card-${card.id}`} className="card-surface rounded-[20px] border p-5"
+            style={card.id === highlightCardId ? { borderColor: 'var(--accent)', boxShadow: '0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent)' } : undefined}>
+            <div className="flex items-start justify-between gap-3 mb-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0"
+                  style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}>
+                  <CreditCardIcon size={18} />
+                </span>
+                <div className="min-w-0">
+                  <p className="font-bold text-[15px] truncate" style={{ color: 'var(--text)' }}>{card.name}</p>
+                  {debitBankName && <p className="text-xs flex items-center gap-1 truncate" style={{ color: 'var(--text3)' }}><Landmark size={11} />{debitBankName}</p>}
+                </div>
               </div>
               <span className="text-right shrink-0">
-                <span className="block text-[10px]" style={{ color: 'var(--text3)' }}>未払い合計</span>
-                <span className="text-lg font-bold" style={{ color: 'var(--text)' }}>¥{(balances[card.id] ?? 0).toLocaleString()}</span>
+                <span className="block text-[11px] font-semibold" style={{ color: 'var(--text3)' }}>未払い合計</span>
+                <span className="block text-[22px] leading-tight font-extrabold tabular-nums tracking-tight" style={{ color: 'var(--text)' }}>¥{(balances[card.id] ?? 0).toLocaleString()}</span>
               </span>
             </div>
             {/* 引き落とし予定は繰り越し分も合算して表示しているため、明細も直近1サイクルだけでなく

@@ -14,8 +14,8 @@ type PaymentMethod = { id: string; name: string; kind: string; account_id: strin
 type TaxRate = 0 | 8 | 10
 type Line = { id: number; accountId: string; amount: string; taxRate: TaxRate; taxIncluded: boolean; memo: string }
 
-const RequiredMark = () => <span className="ml-1 text-[10px] font-bold" style={{ color: '#f87171' }}>必須</span>
-const OptionalMark = () => <span className="ml-1 text-[10px]" style={{ color: 'var(--text3)' }}>任意</span>
+const RequiredMark = () => <span className="badge-required">必須</span>
+const OptionalMark = () => <span className="badge-optional">任意</span>
 
 export default function ReceiptInputPage() {
   return <Suspense><ReceiptInputContent /></Suspense>
@@ -713,58 +713,66 @@ function ReceiptInputContent() {
   return (
     <Page>
       <Header title={editId ? '取引を編集' : '仕訳入力'} backPath={editId ? `/dashboard/transactions/${editId}${fromQuery}` : '/dashboard'} />
-      <main className="max-w-lg mx-auto p-4 flex flex-col gap-4">
+      <main className="max-w-lg mx-auto px-4 py-5 flex flex-col gap-5">
 
         {/* 支出/収入/振替 切り替え */}
-        <div className="flex rounded-2xl p-1 border" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
-          {(['expense', 'income', 'transfer'] as const).map(m => (
-            <button key={m} type="button" onClick={() => switchMode(m)}
-              className="flex-1 min-h-[48px] py-3 text-sm font-bold rounded-xl transition-colors"
-              style={{ backgroundColor: mode === m ? 'var(--accent)' : 'transparent', color: mode === m ? '#fff' : 'var(--text3)' }}>
-              {m === 'expense' ? '支出' : m === 'income' ? '収入' : '振替'}
-            </button>
-          ))}
+        <div className="card-surface flex rounded-full p-1.5 border" role="group" aria-label="入力の種類">
+          {(['expense', 'income', 'transfer'] as const).map(m => {
+            const modeColor = m === 'expense' ? '#dc2626' : m === 'income' ? '#15803d' : '#64748b'
+            const selected = mode === m
+            return (
+              <button key={m} type="button" onClick={() => switchMode(m)} aria-pressed={selected}
+                className="flex-1 min-h-[52px] py-3 text-[15px] font-bold rounded-full transition-colors"
+                style={{
+                  backgroundColor: selected ? modeColor : 'transparent',
+                  color: selected ? '#fff' : 'var(--text3)',
+                  boxShadow: selected ? `0 6px 14px color-mix(in srgb, ${modeColor} 35%, transparent)` : 'none',
+                }}>
+                {m === 'expense' ? '支出' : m === 'income' ? '収入' : '振替'}
+              </button>
+            )
+          })}
         </div>
 
         {/* ヘッダー情報 */}
-        <div className="rounded-2xl border p-4 flex flex-col gap-3" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
+        <div className="card-surface rounded-[20px] border p-5 flex flex-col gap-4">
           <div>
-            <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>日付<RequiredMark /></label>
+            <label className="block text-[13px] font-semibold mb-2" style={{ color: 'var(--text2)' }}>日付<RequiredMark /></label>
             <input type="date" value={date} onChange={e => setDate(e.target.value)}
-              className="w-full min-w-0 rounded-xl border px-3 py-2.5 text-sm outline-none"
-              style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: 'var(--text)', boxSizing: 'border-box', WebkitAppearance: 'none', appearance: 'none' }} />
+              className="field w-full min-w-0 px-4 py-2.5 min-h-[52px] text-sm tabular-nums"
+              style={{ boxSizing: 'border-box', WebkitAppearance: 'none', appearance: 'none' }} />
           </div>
           <div className="relative">
-            <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>{mode === 'income' ? '収入元' : mode === 'transfer' ? '摘要' : 'お店'}{mode === 'transfer' ? <OptionalMark /> : <RequiredMark />}</label>
+            <label className="block text-[13px] font-semibold mb-2" style={{ color: 'var(--text2)' }}>{mode === 'income' ? '収入元' : mode === 'transfer' ? '摘要' : 'お店'}{mode === 'transfer' ? <OptionalMark /> : <RequiredMark />}</label>
             <input type="text" inputMode="text" lang="ja" value={description}
               onChange={e => { setDescription(e.target.value); fetchSuggestions(e.target.value); setShowSuggestions(true) }}
               onFocus={() => { if (description) { fetchSuggestions(description); setShowSuggestions(true) } }}
               onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
               placeholder={mode === 'income' ? '例: 株式会社〇〇' : mode === 'transfer' ? '例: ATM引き出し' : '例: イオン、コンビニ'}
-              className="w-full rounded-xl border px-3 py-2.5 text-sm outline-none placeholder:opacity-40"
-              style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: 'var(--text)' }} />
+              className="field w-full px-4 py-2.5 min-h-[52px] text-sm placeholder:opacity-50" />
             {showSuggestions && suggestions.length > 0 && (
-              <div className="absolute left-0 right-0 top-full mt-1 rounded-xl border shadow-lg z-10 overflow-hidden"
+              <div className="absolute left-0 right-0 top-full mt-1.5 rounded-2xl border shadow-xl z-10 overflow-hidden p-1"
                 style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
                 {suggestions.map(s => (
                   <button key={s} type="button"
                     onMouseDown={() => { setDescription(s); setSuggestions([]); setShowSuggestions(false) }}
-                    className="w-full text-left px-4 min-h-[48px] py-3 text-sm border-b last:border-b-0 active:opacity-70"
-                    style={{ color: 'var(--text)', borderColor: 'var(--border)' }}>{s}</button>
+                    className="w-full text-left px-3.5 min-h-[48px] py-3 text-sm rounded-xl active:opacity-70"
+                    style={{ color: 'var(--text)' }}>{s}</button>
                 ))}
               </div>
             )}
           </div>
           {mode === 'income' && (
             <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>収入科目<RequiredMark /></label>
+              <label className="block text-[13px] font-semibold mb-2" style={{ color: 'var(--text2)' }}>収入科目<RequiredMark /></label>
               <div className="grid grid-cols-2 gap-2">
                 {incomeAccounts.map(acc => (
-                  <button key={acc.id} type="button" onClick={() => setIncomeAccountId(acc.id)}
-                    className="min-h-[44px] py-2.5 px-3.5 rounded-xl text-[13px] font-medium border transition-colors"
+                  <button key={acc.id} type="button" aria-pressed={incomeAccountId === acc.id} onClick={() => setIncomeAccountId(acc.id)}
+                    className="min-h-[52px] py-2.5 px-3.5 rounded-2xl text-sm font-semibold border transition-colors"
                     style={{
-                      backgroundColor: incomeAccountId === acc.id ? 'var(--accent)' : 'var(--bg3)',
-                      borderColor: incomeAccountId === acc.id ? 'var(--accent)' : 'var(--border)',
+                      backgroundColor: incomeAccountId === acc.id ? 'var(--accent)' : 'var(--field-bg)',
+                      borderColor: incomeAccountId === acc.id ? 'var(--accent)' : 'var(--border-strong)',
+                      boxShadow: incomeAccountId === acc.id ? '0 6px 14px color-mix(in srgb, var(--accent) 30%, transparent)' : 'none',
                       color: incomeAccountId === acc.id ? '#fff' : 'var(--text)',
                     }}>{acc.name}</button>
                 ))}
@@ -773,29 +781,29 @@ function ReceiptInputContent() {
           )}
           {mode === 'income' && (
             <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>収入の金額（天引き前）<RequiredMark /></label>
-              <div className="flex items-center gap-1 rounded-xl border px-3 py-2.5"
-                style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)' }}>
-                <span className="text-sm" style={{ color: 'var(--text3)' }}>¥</span>
+              <label className="block text-[13px] font-semibold mb-2" style={{ color: 'var(--text2)' }}>収入の金額（天引き前）<RequiredMark /></label>
+              <div className="field-shell flex items-center gap-1.5 px-4 min-h-[56px]">
+                <span className="text-sm font-semibold" style={{ color: 'var(--text3)' }}>¥</span>
                 <input type="text" inputMode="numeric"
                   value={grossAmount ? Number(grossAmount).toLocaleString() : ''}
                   onChange={e => setGrossAmount(e.target.value.replace(/[^0-9]/g, ''))}
                   placeholder="0"
-                  className="flex-1 bg-transparent outline-none text-sm" style={{ color: 'var(--text)' }} />
+                  className="flex-1 min-w-0 bg-transparent outline-none text-right text-lg font-bold tabular-nums" style={{ color: 'var(--text)' }} />
               </div>
               <p className="text-[11px] mt-1" style={{ color: 'var(--text3)' }}>給与の場合は総支給額です。天引きがない収入は、受け取る額をそのまま入れてください。</p>
             </div>
           )}
           {mode === 'transfer' && (
             <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>振替元（出る口座）<RequiredMark /></label>
+              <label className="block text-[13px] font-semibold mb-2" style={{ color: 'var(--text2)' }}>振替元（出る口座）<RequiredMark /></label>
               <div className="grid grid-cols-2 gap-2">
                 {transferAccounts.map(acc => (
-                  <button key={acc.id} type="button" onClick={() => setTransferFromId(acc.id)}
-                    className="min-h-[44px] py-2.5 px-3.5 rounded-xl text-[13px] font-medium border transition-colors"
+                  <button key={acc.id} type="button" aria-pressed={transferFromId === acc.id} onClick={() => setTransferFromId(acc.id)}
+                    className="min-h-[52px] py-2.5 px-3.5 rounded-2xl text-sm font-semibold border transition-colors"
                     style={{
-                      backgroundColor: transferFromId === acc.id ? 'var(--accent)' : 'var(--bg3)',
-                      borderColor: transferFromId === acc.id ? 'var(--accent)' : 'var(--border)',
+                      backgroundColor: transferFromId === acc.id ? 'var(--accent)' : 'var(--field-bg)',
+                      borderColor: transferFromId === acc.id ? 'var(--accent)' : 'var(--border-strong)',
+                      boxShadow: transferFromId === acc.id ? '0 6px 14px color-mix(in srgb, var(--accent) 30%, transparent)' : 'none',
                       color: transferFromId === acc.id ? '#fff' : 'var(--text)',
                     }}>{acc.name}</button>
                 ))}
@@ -804,14 +812,15 @@ function ReceiptInputContent() {
           )}
           {mode === 'transfer' && (
             <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>振替先（入る口座）<RequiredMark /></label>
+              <label className="block text-[13px] font-semibold mb-2" style={{ color: 'var(--text2)' }}>振替先（入る口座）<RequiredMark /></label>
               <div className="grid grid-cols-2 gap-2">
                 {transferAccounts.map(acc => (
-                  <button key={acc.id} type="button" disabled={acc.id === transferFromId} onClick={() => setTransferToId(acc.id)}
-                    className="min-h-[44px] py-2.5 px-3.5 rounded-xl text-[13px] font-medium border transition-colors disabled:opacity-30"
+                  <button key={acc.id} type="button" aria-pressed={transferToId === acc.id} disabled={acc.id === transferFromId} onClick={() => setTransferToId(acc.id)}
+                    className="min-h-[52px] py-2.5 px-3.5 rounded-2xl text-sm font-semibold border transition-colors disabled:opacity-30"
                     style={{
-                      backgroundColor: transferToId === acc.id ? 'var(--accent)' : 'var(--bg3)',
-                      borderColor: transferToId === acc.id ? 'var(--accent)' : 'var(--border)',
+                      backgroundColor: transferToId === acc.id ? 'var(--accent)' : 'var(--field-bg)',
+                      borderColor: transferToId === acc.id ? 'var(--accent)' : 'var(--border-strong)',
+                      boxShadow: transferToId === acc.id ? '0 6px 14px color-mix(in srgb, var(--accent) 30%, transparent)' : 'none',
                       color: transferToId === acc.id ? '#fff' : 'var(--text)',
                     }}>{acc.name}</button>
                 ))}
@@ -820,36 +829,35 @@ function ReceiptInputContent() {
           )}
           {mode === 'transfer' && (
             <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>金額<RequiredMark /></label>
-              <div className="flex items-center gap-1 rounded-xl border px-3 py-2.5"
-                style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)' }}>
-                <span className="text-sm" style={{ color: 'var(--text3)' }}>¥</span>
+              <label className="block text-[13px] font-semibold mb-2" style={{ color: 'var(--text2)' }}>金額<RequiredMark /></label>
+              <div className="field-shell flex items-center gap-1.5 px-4 min-h-[56px]">
+                <span className="text-sm font-semibold" style={{ color: 'var(--text3)' }}>¥</span>
                 <input type="text" inputMode="numeric"
                   value={transferAmount ? Number(transferAmount).toLocaleString() : ''}
                   onChange={e => setTransferAmount(e.target.value.replace(/[^0-9]/g, ''))}
                   placeholder="0"
-                  className="flex-1 bg-transparent outline-none text-sm" style={{ color: 'var(--text)' }} />
+                  className="flex-1 min-w-0 bg-transparent outline-none text-right text-lg font-bold tabular-nums" style={{ color: 'var(--text)' }} />
               </div>
             </div>
           )}
           {mode === 'transfer' && (
             <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>メモ<OptionalMark /></label>
+              <label className="block text-[13px] font-semibold mb-2" style={{ color: 'var(--text2)' }}>メモ<OptionalMark /></label>
               <textarea value={transferMemo} onChange={e => setTransferMemo(e.target.value)} rows={2}
-                className="w-full rounded-xl border px-3 py-2.5 text-sm outline-none placeholder:opacity-40"
-                style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: 'var(--text)' }} />
+                className="field w-full px-4 py-3 text-sm placeholder:opacity-50" />
             </div>
           )}
           {mode !== 'transfer' && (
           <div>
-            <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text3)' }}>{mode === 'income' ? '入金先' : '支払い方法'}<RequiredMark /></label>
+            <label className="block text-[13px] font-semibold mb-2" style={{ color: 'var(--text2)' }}>{mode === 'income' ? '入金先' : '支払い方法'}<RequiredMark /></label>
             <div className="grid grid-cols-2 gap-2">
               {paymentMethods.filter(pm => mode === 'income' ? pm.kind !== 'credit_card' : true).map(pm => (
-                <button key={pm.id} type="button" onClick={() => setPaymentMethodId(pm.id)}
-                  className="min-h-[44px] py-2.5 px-3.5 rounded-xl text-[13px] font-medium border transition-colors"
+                <button key={pm.id} type="button" aria-pressed={paymentMethodId === pm.id} onClick={() => setPaymentMethodId(pm.id)}
+                  className="min-h-[52px] py-2.5 px-3.5 rounded-2xl text-sm font-semibold border transition-colors"
                   style={{
-                    backgroundColor: paymentMethodId === pm.id ? 'var(--accent)' : 'var(--bg3)',
-                    borderColor: paymentMethodId === pm.id ? 'var(--accent)' : 'var(--border)',
+                    backgroundColor: paymentMethodId === pm.id ? 'var(--accent)' : 'var(--field-bg)',
+                    borderColor: paymentMethodId === pm.id ? 'var(--accent)' : 'var(--border-strong)',
+                    boxShadow: paymentMethodId === pm.id ? '0 6px 14px color-mix(in srgb, var(--accent) 30%, transparent)' : 'none',
                     color: paymentMethodId === pm.id ? '#fff' : 'var(--text)',
                   }}>{pm.name}</button>
               ))}
@@ -863,14 +871,14 @@ function ReceiptInputContent() {
           {receiptPreviews.length > 0 && (
             <div className={`grid gap-2 ${receiptPreviews.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>
               {receiptPreviews.map((preview, i) => (
-                <div key={i} className="relative rounded-2xl overflow-hidden border" style={{ borderColor: 'var(--border)' }}>
+                <div key={i} className="relative rounded-[20px] overflow-hidden border" style={{ borderColor: 'var(--border)' }}>
                   <img src={preview} alt={`レシート${i + 1}`} className="w-full object-cover max-h-48 cursor-pointer" onClick={() => setLightboxIndex(i)} />
                   <button type="button" aria-label={`${i + 1}枚目の写真を削除`} title={`${i + 1}枚目の写真を削除`} onClick={() => {
                     setReceiptFiles(prev => prev.filter((_, j) => j !== i))
                     setReceiptPreviews(prev => prev.filter((_, j) => j !== i))
                     setOcrMessage(null)
                   }}
-                    className="absolute top-2 right-2 w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shadow"
+                    className="absolute top-2 right-2 w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold shadow"
                     style={{ backgroundColor: 'var(--bg)', color: 'var(--text)' }}>✕</button>
                   <span className="absolute bottom-2 left-2 text-xs px-1.5 py-0.5 rounded-full font-bold"
                     style={{ backgroundColor: 'var(--bg)', color: 'var(--text3)' }}>{i + 1}枚目</span>
@@ -879,10 +887,10 @@ function ReceiptInputContent() {
             </div>
           )}
           <div className="flex gap-2">
-            <label className="flex-1 border-2 border-dashed rounded-2xl py-4 flex flex-col items-center gap-1 cursor-pointer"
-              style={{ borderColor: 'var(--border)' }}>
-              <Camera size={22} style={{ color: 'var(--text3)' }} />
-              <span className="text-xs" style={{ color: 'var(--text3)' }}>{receiptPreviews.length === 0 ? '写真を追加' : '+ もう1枚追加'}</span>
+            <label className="flex-1 border-2 border-dashed rounded-[20px] py-5 min-h-[88px] flex flex-col items-center justify-center gap-1.5 cursor-pointer"
+              style={{ borderColor: 'color-mix(in srgb, var(--accent) 45%, var(--border))', backgroundColor: 'var(--accent-softer)' }}>
+              <Camera size={24} style={{ color: 'var(--accent)' }} />
+              <span className="text-[13px] font-semibold" style={{ color: 'var(--text2)' }}>{receiptPreviews.length === 0 ? '写真を追加' : '+ もう1枚追加'}</span>
               <input type="file" accept="image/*" multiple className="hidden" onChange={e => {
                 const files = Array.from(e.target.files ?? [])
                 if (files.length === 0) return
@@ -893,8 +901,8 @@ function ReceiptInputContent() {
             </label>
             {receiptPreviews.length > 0 && (
               <button type="button" onClick={runOCR} disabled={ocrLoading}
-                className="flex-1 rounded-2xl py-4 text-sm font-bold border disabled:opacity-50 flex items-center justify-center gap-1.5"
-                style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}>
+                className="flex-1 rounded-[20px] py-5 min-h-[88px] text-sm font-bold border disabled:opacity-50 flex items-center justify-center gap-1.5"
+                style={{ borderColor: 'var(--accent)', color: 'var(--accent)', backgroundColor: 'var(--accent-soft)' }}>
                 <ScanText size={16} />{ocrLoading ? '読み取り中...' : 'OCRで自動入力'}
               </button>
             )}
@@ -911,23 +919,23 @@ function ReceiptInputContent() {
           )}
           {ocrMessage && (
             <p role={ocrMessage.ok ? 'status' : 'alert'} className="text-xs font-medium flex items-center gap-1"
-              style={{ color: ocrMessage.ok ? 'var(--accent)' : '#f87171' }}>
+              style={{ color: ocrMessage.ok ? 'var(--accent)' : '#b91c1c' }}>
               {!ocrMessage.ok && <AlertTriangle size={13} />}{ocrMessage.text}
             </p>
           )}
         </div>}
 
         {/* 明細行（科目の候補が枠に隠れてスクロールできなくなるのを防ぐため overflow-hidden にはしない） */}
-        {mode !== 'transfer' && <div className="rounded-2xl border" style={{ borderColor: 'var(--border)' }}>
-          <div className="px-4 py-3 border-b rounded-t-2xl flex items-center justify-between" style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)' }}>
-            <div>
-              <p className="text-xs font-bold" style={{ color: 'var(--text2)' }}>{mode === 'income' ? '控除項目（天引き）' : '明細'}</p>
-              <p className="text-[10px]" style={{ color: 'var(--text3)' }}>{mode === 'income'
+        {mode !== 'transfer' && <div className="card-surface rounded-[20px] border">
+          <div className="px-5 py-4 border-b rounded-t-[20px] flex items-start justify-between gap-3" style={{ backgroundColor: 'var(--accent-softer)', borderColor: 'var(--border)' }}>
+            <div className="min-w-0">
+              <p className="text-sm font-bold" style={{ color: 'var(--text)' }}>{mode === 'income' ? '控除項目（天引き）' : '明細'}</p>
+              <p className="text-[11px] leading-relaxed mt-0.5" style={{ color: 'var(--text3)' }}>{mode === 'income'
                 ? '所得税・住民税・社会保険料など。金額を入れた行は科目も必須、使わない行は空欄のままでOKです'
                 : '各行、科目と金額は必須・内容は任意。金額をタップすると電卓が開きます（マイナスや計算もOK）。「金額は税抜き／税込み」の切り替えは全行に適用されます'}</p>
             </div>
-            {mode === 'expense' && <div className="flex items-center gap-1">
-              <span className="text-xs" style={{ color: 'var(--text3)' }}>金額は（全行）</span>
+            {mode === 'expense' && <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+              <span className="text-xs font-semibold" style={{ color: 'var(--text3)' }}>金額は（全行）</span>
               {(['税抜き', '税込み'] as const).map(v => (
                 <button key={v} type="button"
                   onClick={() => {
@@ -935,16 +943,17 @@ function ReceiptInputContent() {
                     setDefaultTaxIncluded(inc)
                     setLines(prev => prev.map(l => ({ ...l, taxIncluded: inc })))
                   }}
-                  className="text-xs px-2 py-1 rounded-lg border"
+                  aria-pressed={(v === '税込み') === defaultTaxIncluded}
+                  className="text-xs font-bold px-3.5 min-h-[44px] rounded-full border"
                   style={{
                     backgroundColor: (v === '税込み') === defaultTaxIncluded ? 'var(--accent)' : 'var(--bg2)',
-                    borderColor: (v === '税込み') === defaultTaxIncluded ? 'var(--accent)' : 'var(--border)',
+                    borderColor: (v === '税込み') === defaultTaxIncluded ? 'var(--accent)' : 'var(--border-strong)',
                     color: (v === '税込み') === defaultTaxIncluded ? '#fff' : 'var(--text3)',
                   }}>{v}</button>
               ))}
             </div>}
           </div>
-          <div style={{ backgroundColor: 'var(--bg2)' }}>
+          <div className="rounded-b-[20px]" style={{ backgroundColor: 'var(--bg2)' }}>
             {lines.map((line, i) => {
               const taxAmt = calcTax(line)
               const totalAmt = calcTaxIncluded(line)
@@ -966,17 +975,18 @@ function ReceiptInputContent() {
                   {swipedLineId === line.id && (
                     <div className="flex gap-2 px-3 py-1.5 md:hidden">
                       <button type="button" onClick={() => { addLine(line.id); setSwipedLineId(null) }}
-                        className="flex-1 py-2 rounded-xl text-xs font-bold"
+                        className="flex-1 min-h-[44px] py-2 rounded-full text-xs font-bold"
                         style={{ backgroundColor: 'var(--accent)', color: '#fff' }}>＋ この上に行を挿入</button>
                       <button type="button" onClick={() => setSwipedLineId(null)}
-                        className="px-3 py-2 rounded-xl text-xs border"
+                        className="px-4 min-h-[44px] py-2 rounded-full text-xs font-semibold border"
                         style={{ borderColor: 'var(--border)', color: 'var(--text3)' }}>戻す</button>
                     </div>
                   )}
-                <div className="px-3 py-2 border-b" style={{ borderColor: 'var(--border)' }}>
+                <div className="px-4 py-3.5 border-b last:border-b-0" style={{ borderColor: 'var(--border)' }}>
                   {/* 1行目: 科目・金額・削除 */}
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs w-4 shrink-0 text-center" style={{ color: 'var(--text3)' }}>{i + 1}</span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-bold w-6 h-6 rounded-full shrink-0 flex items-center justify-center tabular-nums"
+                      style={{ color: 'var(--text3)', backgroundColor: 'var(--bg3)' }}>{i + 1}</span>
                     {/* 科目コンボボックス */}
                     <div className="flex-1 relative min-w-0">
                       <input
@@ -993,15 +1003,15 @@ function ReceiptInputContent() {
                         }}
                         onChange={e => setAccountQuery(q => ({ ...q, [line.id]: e.target.value }))}
                         onBlur={() => setTimeout(() => setAccountOpen(null), 150)}
-                        className="w-full rounded-lg border px-2 py-1.5 text-xs outline-none min-w-0"
-                        style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: line.accountId ? 'var(--text)' : 'var(--text3)' }}
+                        className="field w-full px-3 py-1.5 min-h-[52px] text-sm min-w-0"
+                        style={{ color: line.accountId ? 'var(--text)' : 'var(--text3)' }}
                       />
                       {accountOpen === line.id && (() => {
                         const q = (accountQuery[line.id] ?? '').toLowerCase()
                         const filtered = expenseAccounts.filter(a => a.name.includes(q))
                         return filtered.length > 0 ? (
-                          <div className="absolute left-0 right-0 top-full mt-0.5 rounded-lg border shadow-lg z-30 overflow-y-auto"
-                            style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)', maxHeight: '12rem' }}>
+                          <div className="absolute left-0 right-0 top-full mt-1.5 rounded-2xl border shadow-xl z-30 overflow-y-auto p-1"
+                            style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)', maxHeight: '14rem' }}>
                             {filtered.map(a => (
                               <button key={a.id} type="button"
                                 onMouseDown={() => {
@@ -1010,8 +1020,8 @@ function ReceiptInputContent() {
                                   setLines(prev => prev.map(l => l.id === line.id ? { ...l, ...updates } : l))
                                   setAccountOpen(null)
                                 }}
-                                className="w-full text-left px-3 py-2 text-xs border-b last:border-b-0"
-                                style={{ borderColor: 'var(--border)', color: 'var(--text)', backgroundColor: a.id === line.accountId ? 'var(--bg3)' : 'transparent' }}>
+                                className="w-full text-left px-3 min-h-[44px] py-2 text-sm rounded-xl"
+                                style={{ color: 'var(--text)', backgroundColor: a.id === line.accountId ? 'var(--accent-soft)' : 'transparent', fontWeight: a.id === line.accountId ? 700 : 400 }}>
                                 {pinnedIds.includes(a.id) && <Pin size={11} className="inline mr-1" style={{ verticalAlign: '-1px' }} />}{a.name}
                               </button>
                             ))}
@@ -1020,43 +1030,41 @@ function ReceiptInputContent() {
                       })()}
                     </div>
                     <button type="button" aria-label={`${i + 1}行目の金額を入力`} title="金額を入力" onClick={() => setCalcLineId(line.id)}
-                      className="flex items-center gap-0.5 rounded-lg border px-2 py-1.5 w-28 shrink-0"
-                      style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)' }}>
-                      <span className="text-xs shrink-0" style={{ color: 'var(--text3)' }}>¥</span>
-                      <span className="flex-1 text-xs text-right min-w-0 truncate" style={{ color: line.amount ? 'var(--text)' : 'var(--text3)' }}>
+                      className="field flex items-center gap-1 px-3 py-1.5 min-h-[52px] w-32 shrink-0">
+                      <span className="text-xs font-semibold shrink-0" style={{ color: 'var(--text3)' }}>¥</span>
+                      <span className="flex-1 text-[15px] font-bold tabular-nums text-right min-w-0 truncate" style={{ color: line.amount ? 'var(--text)' : 'var(--text3)' }}>
                         {line.amount ? Number(line.amount).toLocaleString() : '0'}
                       </span>
                     </button>
                     {line.accountId && (
                       <button type="button" onClick={() => duplicateLine(line.id)}
-                        className="text-xs shrink-0 w-5 h-5 flex items-center justify-center rounded-full"
-                        style={{ color: 'var(--accent)', backgroundColor: 'var(--bg3)' }} title="同じ科目でもう1件" aria-label="同じ科目でもう1件追加">
-                        <Copy size={11} />
+                        className="text-xs shrink-0 w-9 h-11 flex items-center justify-center rounded-full"
+                        style={{ color: 'var(--accent)', backgroundColor: 'var(--accent-soft)' }} title="同じ科目でもう1件" aria-label="同じ科目でもう1件追加">
+                        <Copy size={14} />
                       </button>
                     )}
                     {lines.length > 1 && (
                       <button type="button" aria-label={`${i + 1}行目を削除`} title={`${i + 1}行目を削除`} onClick={() => removeLine(line.id)}
-                        className="text-xs shrink-0 w-5 h-5 flex items-center justify-center rounded-full"
+                        className="text-xs shrink-0 w-9 h-11 flex items-center justify-center rounded-full"
                         style={{ color: 'var(--text3)', backgroundColor: 'var(--bg3)' }}>✕</button>
                     )}
                   </div>
                   {/* 2行目: 内容 */}
-                  <div className="relative mt-1 pl-5">
+                  <div className="relative mt-2 pl-8">
                     <input type="text" inputMode="text" lang="ja" value={line.memo}
                       onChange={e => { updateLine(line.id, 'memo', e.target.value); fetchMemoSuggestions(line.id, e.target.value); setMemoOpenId(line.id) }}
                       onFocus={() => { if (line.memo) fetchMemoSuggestions(line.id, line.memo); setMemoOpenId(line.id) }}
                       onBlur={() => setTimeout(() => setMemoOpenId(null), 150)}
                       placeholder="内容（任意）"
-                      className="w-full rounded-lg border px-2 py-1 text-xs outline-none placeholder:opacity-40 min-w-0"
-                      style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: 'var(--text)' }} />
+                      className="field w-full px-3 py-1 min-h-[48px] text-sm placeholder:opacity-50 min-w-0" />
                     {memoOpenId === line.id && (memoSuggestions[line.id] ?? []).length > 0 && (
-                      <div className="absolute left-0 right-0 top-full mt-0.5 rounded-lg border shadow-lg z-30 overflow-y-auto"
-                        style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)', maxHeight: '10rem' }}>
+                      <div className="absolute left-0 right-0 top-full mt-1.5 rounded-2xl border shadow-xl z-30 overflow-y-auto p-1"
+                        style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)', maxHeight: '12rem' }}>
                         {(memoSuggestions[line.id] ?? []).map(s => (
                           <button key={s} type="button"
                             onMouseDown={() => { updateLine(line.id, 'memo', s); setMemoOpenId(null) }}
-                            className="w-full text-left px-2 py-1.5 text-xs border-b last:border-b-0"
-                            style={{ borderColor: 'var(--border)', color: 'var(--text)' }}>
+                            className="w-full text-left px-3 min-h-[44px] py-1.5 text-sm rounded-xl"
+                            style={{ color: 'var(--text)' }}>
                             {s}
                           </button>
                         ))}
@@ -1064,18 +1072,18 @@ function ReceiptInputContent() {
                     )}
                   </div>
                   {/* 3行目: 税率・税額 */}
-                  {mode === 'expense' && <div className="flex items-center gap-1.5 mt-1 pl-5">
+                  {mode === 'expense' && <div className="flex items-center gap-1.5 mt-2 pl-8 flex-wrap">
                     {([0, 8, 10] as TaxRate[]).map(r => (
-                      <button key={r} type="button" onClick={() => updateLine(line.id, 'taxRate', r)}
-                        className="text-xs px-1.5 py-0.5 rounded-lg border shrink-0"
+                      <button key={r} type="button" aria-pressed={line.taxRate === r} onClick={() => updateLine(line.id, 'taxRate', r)}
+                        className="text-xs font-bold px-3.5 min-h-[40px] rounded-full border shrink-0 tabular-nums"
                         style={{
-                          backgroundColor: line.taxRate === r ? 'var(--accent)' : 'var(--bg3)',
-                          borderColor: line.taxRate === r ? 'var(--accent)' : 'var(--border)',
+                          backgroundColor: line.taxRate === r ? 'var(--accent)' : 'var(--field-bg)',
+                          borderColor: line.taxRate === r ? 'var(--accent)' : 'var(--border-strong)',
                           color: line.taxRate === r ? '#fff' : 'var(--text3)',
                         }}>{r === 0 ? '税なし' : `${r}%`}</button>
                     ))}
                     {line.taxRate > 0 && line.amount && (
-                      <span className="text-xs shrink-0" style={{ color: 'var(--text3)' }}>
+                      <span className="text-xs tabular-nums shrink-0" style={{ color: 'var(--text3)' }}>
                         {line.taxIncluded
                           ? `税 ¥${taxAmt.toLocaleString()}`
                           : `税 ¥${taxAmt.toLocaleString()} → ¥${totalAmt.toLocaleString()}`}
@@ -1087,8 +1095,8 @@ function ReceiptInputContent() {
               )
             })}
             <button type="button" onClick={() => addLine()}
-              className="w-full py-2.5 text-sm border-t rounded-b-2xl"
-              style={{ color: 'var(--accent)', borderColor: 'var(--border)' }}>
+              className="w-full min-h-[56px] py-3 text-sm font-bold border-t rounded-b-[20px]"
+              style={{ color: 'var(--accent)', borderColor: 'var(--border)', backgroundColor: 'var(--accent-softer)' }}>
               ＋ 行を追加
             </button>
           </div>
@@ -1096,33 +1104,35 @@ function ReceiptInputContent() {
 
         {/* 合計チェック */}
         {mode === 'transfer' ? null : mode === 'income' ? (
-          <div className="rounded-2xl border p-4 flex flex-col gap-2" style={{ backgroundColor: 'var(--bg2)', borderColor: netAmount < 0 ? '#f87171' : 'var(--border)' }}>
-            <div className="flex justify-between items-center">
+          <div className="card-surface rounded-[20px] border p-5 flex flex-col gap-2.5"
+            style={netAmount < 0 ? { borderColor: '#f3b8b8' } : undefined}>
+            <div className="flex justify-between items-baseline gap-3">
               <span className="text-sm" style={{ color: 'var(--text3)' }}>天引き前の金額</span>
-              <span className="text-sm" style={{ color: 'var(--text)' }}>¥{grossNum.toLocaleString()}</span>
+              <span className="text-[15px] font-semibold tabular-nums" style={{ color: 'var(--text)' }}>¥{grossNum.toLocaleString()}</span>
             </div>
-            <div className="flex justify-between items-center">
+            <div className="flex justify-between items-baseline gap-3">
               <span className="text-sm" style={{ color: 'var(--text3)' }}>天引き合計（控除）</span>
-              <span className="text-sm" style={{ color: 'var(--text)' }}>−¥{controlsSum.toLocaleString()}</span>
+              <span className="text-[15px] font-semibold tabular-nums" style={{ color: 'var(--text)' }}>−¥{controlsSum.toLocaleString()}</span>
             </div>
-            <div className="flex justify-between items-center border-t pt-2" style={{ borderColor: 'var(--border)' }}>
+            <div className="flex justify-between items-end gap-3 border-t pt-3 mt-1" style={{ borderColor: 'var(--border)' }}>
               <span className="text-sm font-bold" style={{ color: 'var(--text)' }}>実際に受け取る額<span className="text-[11px] font-normal ml-1" style={{ color: 'var(--text3)' }}>（給与の手取り）</span></span>
-              <span className="text-lg font-bold" style={{ color: netAmount < 0 ? '#f87171' : 'var(--text)' }}>¥{netAmount.toLocaleString()}</span>
+              <span className="text-[26px] leading-none font-extrabold tabular-nums tracking-tight" style={{ color: netAmount < 0 ? '#dc2626' : 'var(--text)' }}>¥{netAmount.toLocaleString()}</span>
             </div>
           </div>
         ) : (
-        <div className="rounded-2xl border p-4 flex flex-col gap-3" style={{ backgroundColor: 'var(--bg2)', borderColor: matched ? 'var(--accent)' : 'var(--border)' }}>
+        <div className="card-surface rounded-[20px] border p-5 flex flex-col gap-3.5"
+          style={matched ? { borderColor: 'var(--accent)', boxShadow: '0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent)' } : undefined}>
           {defaultTaxIncluded ? (
             <>
-              <div className="flex justify-between items-center">
+              <div className="flex justify-between items-end">
                 <span className="text-sm font-bold" style={{ color: 'var(--text)' }}>合計（税込）</span>
-                <span className="text-lg font-bold" style={{ color: 'var(--text)' }}>¥{subtotal.toLocaleString()}</span>
+                <span className="text-[26px] leading-none font-extrabold tabular-nums tracking-tight" style={{ color: 'var(--text)' }}>¥{subtotal.toLocaleString()}</span>
               </div>
               <div className="flex flex-col gap-1 pl-1">
-                <div className="flex justify-between text-xs" style={{ color: 'var(--text3)' }}>
+                <div className="flex justify-between text-[13px] tabular-nums" style={{ color: 'var(--text3)' }}>
                   <span>うち消費税（8%）</span><span>¥{tax8.toLocaleString()}</span>
                 </div>
-                <div className="flex justify-between text-xs" style={{ color: 'var(--text3)' }}>
+                <div className="flex justify-between text-[13px] tabular-nums" style={{ color: 'var(--text3)' }}>
                   <span>うち消費税（10%）</span><span>¥{tax10.toLocaleString()}</span>
                 </div>
               </div>
@@ -1131,38 +1141,41 @@ function ReceiptInputContent() {
             <>
               <div className="flex justify-between items-center">
                 <span className="text-sm font-bold" style={{ color: 'var(--text)' }}>税抜き合計</span>
-                <span className="text-base font-bold" style={{ color: 'var(--text)' }}>¥{pretotal.toLocaleString()}</span>
+                <span className="text-lg font-bold tabular-nums" style={{ color: 'var(--text)' }}>¥{pretotal.toLocaleString()}</span>
               </div>
               <div className="flex flex-col gap-1 pl-1">
-                <div className="flex justify-between text-xs" style={{ color: 'var(--text3)' }}>
+                <div className="flex justify-between text-[13px] tabular-nums" style={{ color: 'var(--text3)' }}>
                   <span>消費税（8%）</span><span>¥{tax8.toLocaleString()}</span>
                 </div>
-                <div className="flex justify-between text-xs" style={{ color: 'var(--text3)' }}>
+                <div className="flex justify-between text-[13px] tabular-nums" style={{ color: 'var(--text3)' }}>
                   <span>消費税（10%）</span><span>¥{tax10.toLocaleString()}</span>
                 </div>
               </div>
-              <div className="flex justify-between items-center border-t pt-2" style={{ borderColor: 'var(--border)' }}>
+              <div className="flex justify-between items-end border-t pt-3 mt-1" style={{ borderColor: 'var(--border)' }}>
                 <span className="text-sm font-bold" style={{ color: 'var(--text)' }}>合計（税込）</span>
-                <span className="text-lg font-bold" style={{ color: 'var(--text)' }}>¥{subtotal.toLocaleString()}</span>
+                <span className="text-[26px] leading-none font-extrabold tabular-nums tracking-tight" style={{ color: 'var(--text)' }}>¥{subtotal.toLocaleString()}</span>
               </div>
             </>
           )}
           <div>
-            <label className="block text-sm mb-1" style={{ color: 'var(--text3)' }}>照合用：レシートの合計<OptionalMark /></label>
-            <p className="text-[11px] mb-1.5" style={{ color: 'var(--text3)' }}>明細の合計と合っているか確かめるためだけの欄で、登録される金額には影響しません。</p>
-            <div className="flex items-center gap-1 rounded-xl border px-3 py-2"
-              style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)' }}>
-              <span className="text-sm" style={{ color: 'var(--text3)' }}>¥</span>
+            <label className="block text-[13px] font-semibold mb-1" style={{ color: 'var(--text2)' }}>照合用：レシートの合計<OptionalMark /></label>
+            <p className="text-[11px] leading-relaxed mb-2" style={{ color: 'var(--text3)' }}>明細の合計と合っているか確かめるためだけの欄で、登録される金額には影響しません。</p>
+            <div className="field-shell flex items-center gap-1.5 px-4 min-h-[56px]">
+              <span className="text-sm font-semibold" style={{ color: 'var(--text3)' }}>¥</span>
               <input type="text" inputMode="numeric" aria-label="照合用：レシートの合計（任意）"
                 value={receiptTotal ? Number(receiptTotal).toLocaleString() : ''}
                 onChange={e => setReceiptTotal(e.target.value.replace(/[^0-9]/g, ''))}
                 placeholder="レシートの合計金額"
-                className="flex-1 bg-transparent outline-none text-sm placeholder:opacity-40"
+                className="flex-1 min-w-0 bg-transparent outline-none text-right text-lg font-bold tabular-nums placeholder:opacity-50 placeholder:text-sm placeholder:font-normal"
                 style={{ color: 'var(--text)' }} />
             </div>
           </div>
           {receiptTotal !== '' && (
-            <p className="text-sm font-medium text-center flex items-center justify-center gap-1" style={{ color: matched ? 'var(--accent)' : '#f87171' }}>
+            <p className="text-sm font-semibold text-center flex items-center justify-center gap-1.5 rounded-2xl px-4 py-3"
+              style={{
+                color: matched ? 'var(--accent)' : '#b91c1c',
+                backgroundColor: matched ? 'var(--accent-soft)' : 'rgba(220, 38, 38, 0.08)',
+              }}>
               {matched
                 ? '✓ 明細の合計とレシートが一致しました'
                 : <><AlertTriangle size={14} />明細の合計がレシートより{Math.abs(subtotal - receiptTotalNum).toLocaleString()}円{subtotal > receiptTotalNum ? '多い' : '少ない'}です。このまま登録もできます。</>}
@@ -1172,16 +1185,18 @@ function ReceiptInputContent() {
         )}
 
         {mode !== 'transfer' && incompleteLineNumbers.length > 0 && (
-          <p role="alert" className="text-xs font-medium flex items-center gap-1" style={{ color: '#f59e0b' }}>
+          <p role="alert" className="text-[13px] font-semibold flex items-center gap-1.5 rounded-2xl px-4 py-3"
+            style={{ color: '#92400e', backgroundColor: '#fef3c7' }}>
             <AlertTriangle size={13} />{incompleteLineNumbers.join('・')}行目は科目か金額が未入力です。このまま登録すると、その行は登録されません（登録前に確認します）。
           </p>
         )}
-        {error && <p className="text-sm text-center" style={{ color: '#f87171' }}>{error}</p>}
+        {error && <p role="alert" className="text-sm font-semibold text-center rounded-2xl px-4 py-3"
+          style={{ color: '#b91c1c', backgroundColor: 'rgba(220, 38, 38, 0.08)' }}>{error}</p>}
 
         <div className="sticky-save-bar">
         <button onClick={handleSubmit} disabled={loading}
-          className="w-full text-white rounded-2xl py-4 text-sm font-bold disabled:opacity-50 active:scale-[0.99] transition"
-          style={{ backgroundColor: 'var(--accent)' }}>
+          className="w-full text-white rounded-full min-h-[60px] py-4 text-base font-bold disabled:opacity-50 active:scale-[0.99] transition tabular-nums"
+          style={{ backgroundColor: 'var(--accent)', boxShadow: '0 10px 22px color-mix(in srgb, var(--accent) 35%, transparent)' }}>
           {loading
             ? (editId ? '保存中...' : '登録中...')
             : mode === 'income'

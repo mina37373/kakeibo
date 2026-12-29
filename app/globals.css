@@ -1,14 +1,24 @@
 @import "tailwindcss";
 
+/* 既定（テーマ未適用時）の基調: 白〜クリーム＋セージ/ハーブ緑。
+   テーマ選択時は lib/theme.tsx がインラインで同じ変数を上書きするので、
+   下の派生変数（--accent-soft など）はどのテーマでもそのテーマの色から作られる。 */
 :root {
-  --bg: #f1f5f9;
+  --bg: #f7f8f1;
   --bg2: #ffffff;
-  --bg3: #e9eef4;
-  --border: #e2e8f0;
-  --text: #0f172a;
-  --text2: #475569;
-  --text3: #4b5d73;
-  --accent: #3b82f6;
+  --bg3: #edf2e3;
+  --border: #dfe7d3;
+  --text: #2c352a;
+  --text2: #52614d;
+  --text3: #5f7157;
+  --accent: #55744a;
+  /* テーマ変数から作る派生色（特定テーマ決め打ちにしない） */
+  --accent-soft: color-mix(in srgb, var(--accent) 13%, var(--bg2));
+  --accent-softer: color-mix(in srgb, var(--accent) 7%, var(--bg2));
+  --border-strong: color-mix(in srgb, var(--border) 45%, var(--text3));
+  --field-bg: color-mix(in srgb, var(--bg2) 62%, var(--bg3));
+  --shadow-card: 0 1px 2px rgba(70, 90, 60, 0.05), 0 10px 28px rgba(70, 90, 60, 0.07);
+  --shadow-float: 0 2px 6px rgba(50, 70, 45, 0.08), 0 16px 36px rgba(50, 70, 45, 0.16);
 }
 
 body {
@@ -17,14 +27,118 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Kaku Gothic ProN",
     "Hiragino Sans", "Yu Gothic UI", "Yu Gothic", Meiryo, Roboto, Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  line-height: 1.55;
+  letter-spacing: 0.01em;
+}
+
+/* 装飾テーマ以外でも、真っ平らにならないよう淡いグラデーションを敷く（画面のみ。
+   herb/lavender/orange/aquarium は下のテーマ別ルールが背景を上書きする） */
+@media screen {
+  body {
+    background-image:
+      radial-gradient(560px 360px at 108% -6%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 62%),
+      radial-gradient(520px 340px at -10% 104%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 62%),
+      linear-gradient(180deg, color-mix(in srgb, var(--bg) 55%, var(--bg2)) 0%, var(--bg) 42%);
+    background-repeat: no-repeat;
+    background-attachment: fixed;
+  }
+}
+
+/* タイポグラフィ階層の土台（@layer base なので、画面側の Tailwind サイズ指定が優先される） */
+@layer base {
+  h1 { font-size: 1.1875rem; line-height: 1.35; letter-spacing: 0.01em; }
+  h2 { font-size: 1rem; line-height: 1.4; letter-spacing: 0.01em; }
+  h3 { font-size: 0.9375rem; line-height: 1.45; }
+  /* 金額・日付などの数字は桁がそろう表示を広く適用する */
+  body { font-variant-numeric: tabular-nums; }
+  ::placeholder { color: var(--text3); opacity: 0.75; }
+  ::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+  /* スクロールバーは細く控えめに（対応ブラウザのみ） */
+  * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text3) 45%, transparent) transparent; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--text3) 40%, transparent);
+    border-radius: 999px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+  }
+  ::-webkit-scrollbar-track { background: transparent; }
+}
+
+/* 共通コンポーネント（画面のみ。印刷は下の @media print が従来どおり支配する） */
+@layer components {
+  @media screen {
+    /* カード面: 白地＋薄い境界＋控えめな影 */
+    .card-surface {
+      background-color: var(--bg2);
+      border-color: var(--border);
+      box-shadow: var(--shadow-card);
+    }
+    /* 入力欄そのもの（input/select/textarea/金額ボタン） */
+    .field {
+      background-color: var(--field-bg);
+      border: 1px solid var(--border-strong);
+      border-radius: 14px;
+      color: var(--text);
+      transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+    }
+    .field:focus, .field:focus-visible {
+      outline: none;
+      border-color: var(--accent);
+      background-color: var(--bg2);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+    }
+    /* ¥マーク＋入力欄のような「枠の中に入力欄がある」形 */
+    .field-shell {
+      background-color: var(--field-bg);
+      border: 1px solid var(--border-strong);
+      border-radius: 14px;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+    }
+    .field-shell:focus-within {
+      border-color: var(--accent);
+      background-color: var(--bg2);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+    }
+    /* 必須／任意バッジ（文字ラベル併記が前提。色だけに頼らない） */
+    .badge-required, .badge-optional {
+      display: inline-flex;
+      align-items: center;
+      margin-left: 0.375rem;
+      padding: 0.0625rem 0.4375rem;
+      border-radius: 999px;
+      font-size: 10px;
+      line-height: 1.5;
+      font-weight: 700;
+      vertical-align: 1px;
+      white-space: nowrap;
+    }
+    .badge-required { background-color: #fde8e8; color: #b91c1c; }
+    .badge-optional { background-color: var(--bg3); color: var(--text3); font-weight: 600; }
+    /* 下部シート・背景の入場（prefers-reduced-motion では下の既存ルールで実質無効化） */
+    .sheet-enter { animation: sheet-up 0.28s cubic-bezier(0.32, 0.72, 0.24, 1); }
+    .backdrop-enter { animation: backdrop-in 0.2s ease-out; }
+    /* PC取引履歴の行ホバー */
+    .txn-row { transition: background-color 0.12s ease; }
+    .txn-row:hover { background-color: var(--accent-softer) !important; }
+  }
+}
+@keyframes sheet-up {
+  from { transform: translateY(28px); opacity: 0.4; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@keyframes backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 /* カード類に共通の影・角丸のルール（主要画面で見た目をそろえる） */
-.rounded-2xl.border {
-  box-shadow: 0 1px 2px rgba(60, 80, 60, 0.04), 0 6px 16px rgba(60, 80, 60, 0.05);
+.rounded-2xl.border, .rounded-\[20px\].border {
+  box-shadow: var(--shadow-card);
 }
 .rounded-xl.border {
-  box-shadow: 0 1px 2px rgba(60, 80, 60, 0.035);
+  box-shadow: 0 1px 2px rgba(70, 90, 60, 0.04), 0 4px 12px rgba(70, 90, 60, 0.04);
 }
 
 /* UI改善: タップ領域・フォーカス・読みやすさ（画面表示のみ。印刷は下の@media printで上書き） */
@@ -33,18 +147,29 @@ body {
     -webkit-tap-highlight-color: transparent;
     touch-action: manipulation;
   }
-  button:focus-visible, a:focus-visible, input:focus-visible,
-  select:focus-visible, textarea:focus-visible {
+  button:focus-visible, a:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
+  /* 入力欄は枠色＋淡いリングでフォーカスを示す（.field 系は上のコンポーネント側でも定義） */
+  input:focus, select:focus, textarea:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+  /* 枠付きラッパーの中の透明入力欄は、ラッパー側（.field-shell:focus-within）で示す */
+  input.bg-transparent:focus { box-shadow: none; border-color: transparent; }
   input, select { min-height: 48px; }
+  /* ボタンの押下フィードバック（無効時は除く） */
+  button { transition: transform 0.1s ease, opacity 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease; }
+  button:active:not(:disabled) { transform: scale(0.98); }
+  button:disabled { cursor: not-allowed; }
   /* 数字は桁がそろう表示に（金額の正確な数字を読みやすく） */
   .tabular-nums, td, th { font-variant-numeric: tabular-nums; }
   /* 入力画面の保存・登録ボタン置き場: 下部ナビの上に貼り付く */
   .sticky-save-bar {
     position: sticky;
-    bottom: calc(72px + env(safe-area-inset-bottom));
+    bottom: calc(96px + env(safe-area-inset-bottom));
     z-index: 15;
     margin: 16px -4px 0;
     padding: 10px 4px 2px;
@@ -284,6 +409,7 @@ input[type="date"] {
     color: #111111 !important;
     background: #ffffff !important;
   }
+  td { font-size: 9.5pt !important; }
   th {
     background: #e5e7eb !important;
     font-weight: 700 !important;

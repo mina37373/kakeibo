@@ -198,20 +198,20 @@ export default function DashboardPage() {
 
   return (
     <Page>
-      <div className="max-w-lg md:max-w-2xl mx-auto px-5 pt-12 pb-6">
-        <div className="flex items-center justify-between mb-8">
+      <div className="max-w-lg md:max-w-2xl mx-auto px-5 pt-10 pb-8">
+        <div className="flex items-center justify-between mb-7">
           <div className="flex items-center gap-3">
             <button onClick={() => router.push('/dashboard/settings')}
-              className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
-              style={{ backgroundColor: 'var(--bg3)' }}>
-              <Settings size={17} style={{ color: 'var(--text2)' }} />
+              className="w-11 h-11 rounded-2xl border flex items-center justify-center shrink-0"
+              style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
+              <Settings size={18} style={{ color: 'var(--text2)' }} />
             </button>
             <div>
-              <p className="text-xs" style={{ color: 'var(--text3)' }}>{email}</p>
-              <h1 className="text-xl font-bold mt-0.5" style={{ color: 'var(--text)' }}>家計簿</h1>
+              <p className="text-[11px] tracking-wide" style={{ color: 'var(--text3)' }}>{email}</p>
+              <h1 className="text-[22px] leading-tight font-extrabold tracking-[0.01em] mt-0.5" style={{ color: 'var(--text)' }}>家計簿</h1>
             </div>
           </div>
-          <button onClick={handleLogout} className="text-xs border rounded-lg px-3 py-1.5" style={{ color: 'var(--text3)', borderColor: 'var(--border)' }}>
+          <button onClick={handleLogout} className="text-xs font-semibold border rounded-full px-4 min-h-[44px]" style={{ color: 'var(--text3)', borderColor: 'var(--border)', backgroundColor: 'var(--bg2)' }}>
             ログアウト
           </button>
         </div>
@@ -219,17 +219,22 @@ export default function DashboardPage() {
         {/* 引き落とし・クレカアラート */}
       {(recurringAlerts.length > 0 || creditAlerts.length > 0) && (
         <div className="pb-4">
-          <p className="text-xs font-semibold mb-2 px-1" style={{ color: 'var(--text3)' }}>まもなく引き落とし</p>
-          <div className="flex flex-col gap-2">
+          <p className="text-[13px] font-bold mb-2.5 px-1 flex items-center gap-2" style={{ color: 'var(--text2)' }}>
+            <span className="w-1 h-4 rounded-full shrink-0" style={{ backgroundColor: 'var(--accent)' }} />まもなく引き落とし
+          </p>
+          <div className="flex flex-col gap-2.5">
           {recurringAlerts.map(r => {
             const urgentDays = Number(localStorage.getItem('alert_recurring_urgent') ?? 1)
             const urgent = r.daysUntil <= urgentDays
             const label = r.daysUntil === 0 ? '今日が引き落とし日' : r.daysUntil === 1 ? '明日が引き落とし日（残高確認！）' : `${r.daysUntil}日後に引き落とし`
             return (
               <button key={r.id} onClick={() => router.push(`/dashboard/recurring?highlight=${r.id}`)}
-                className="w-full text-left rounded-2xl border px-4 py-3 flex items-center gap-3"
+                className="w-full text-left rounded-[20px] border px-4 py-3.5 flex items-center gap-3"
                 style={{ backgroundColor: urgent ? '#fef3c7' : 'var(--bg2)', borderColor: urgent ? '#f59e0b' : 'var(--border)' }}>
-                {urgent ? <Bell size={18} color="#92400e" /> : <Landmark size={18} color="var(--text2)" />}
+                <span className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0"
+                  style={{ backgroundColor: urgent ? '#fde68a' : 'var(--accent-soft)' }}>
+                  {urgent ? <Bell size={18} color="#92400e" /> : <Landmark size={18} color="var(--accent)" />}
+                </span>
                 <div className="flex-1 min-w-0">
                   <p className="text-xs font-bold" style={{ color: urgent ? '#92400e' : 'var(--text2)' }}>{label}</p>
                   <p className="text-sm truncate" style={{ color: urgent ? '#78350f' : 'var(--text)' }}>
@@ -251,21 +256,24 @@ export default function DashboardPage() {
             const label = c.daysUntil === 0 ? '今日がクレカ引き落とし日' : c.daysUntil === 1 ? '明日がクレカ引き落とし日（残高確認！）' : `${c.daysUntil}日後にクレカ引き落とし`
             return (
               <button key={c.id} onClick={() => router.push(`/dashboard/credit-payment?card=${c.id}`)}
-                className="w-full text-left rounded-2xl border px-4 py-3 flex items-center gap-3"
-                style={{ backgroundColor: urgent ? '#fef3c7' : '#fdf4ff', borderColor: urgent ? '#f59e0b' : '#d8b4fe' }}>
-                <CreditCard size={18} color={urgent ? '#92400e' : '#7c3aed'} />
+                className="w-full text-left rounded-[20px] border px-4 py-3.5 flex items-center gap-3"
+                style={{ backgroundColor: urgent ? '#fef3c7' : 'var(--bg2)', borderColor: urgent ? '#f59e0b' : 'var(--border)' }}>
+                <span className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0"
+                  style={{ backgroundColor: urgent ? '#fde68a' : 'var(--accent-soft)' }}>
+                  <CreditCard size={18} color={urgent ? '#92400e' : 'var(--accent)'} />
+                </span>
                 <div className="flex-1 min-w-0">
-                  <p className="text-xs font-bold" style={{ color: urgent ? '#92400e' : '#7c3aed' }}>{label}</p>
+                  <p className="text-xs font-bold" style={{ color: urgent ? '#92400e' : 'var(--accent)' }}>{label}</p>
                   <p className="text-sm truncate" style={{ color: urgent ? '#78350f' : 'var(--text)' }}>
                     {c.name}　{c.estimatedAmount > 0 ? `¥${c.estimatedAmount.toLocaleString()}（締まっている未払い分）` : '締まっている未払い分はありません'}
                   </p>
                   {c.bankName && (
-                    <p className="text-xs truncate flex items-center gap-1" style={{ color: urgent ? '#92400e' : '#7c3aed' }}>
+                    <p className="text-xs truncate flex items-center gap-1" style={{ color: urgent ? '#92400e' : 'var(--accent)' }}>
                       <Landmark size={11} />{c.bankName}から引き落とし
                     </p>
                   )}
                 </div>
-                <span className="text-xs" style={{ color: urgent ? '#92400e' : '#7c3aed' }}>›</span>
+                <span className="text-xs" style={{ color: urgent ? '#92400e' : 'var(--accent)' }}>›</span>
               </button>
             )
           })}
@@ -274,29 +282,36 @@ export default function DashboardPage() {
       )}
 
       {/* 今月の収支・カレンダー・クレカ引き落とし */}
-        <div className="mb-2 px-1">
-          <p className="text-sm font-bold" style={{ color: 'var(--text)' }}>お金の動き</p>
+        <div className="mb-3 px-1">
+          <p className="text-[15px] font-bold flex items-center gap-2" style={{ color: 'var(--text)' }}>
+            <span className="w-1 h-4 rounded-full shrink-0" style={{ backgroundColor: 'var(--accent)' }} />お金の動き
+          </p>
         </div>
 
         {/* 収支カード */}
-        <div className="w-full rounded-2xl border p-4" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
-          <div className="flex items-center justify-between mb-3">
+        <div className="card-surface w-full rounded-[20px] border p-5">
+          <div className="flex items-center justify-between mb-4">
             <p className="text-sm font-bold" style={{ color: 'var(--text)' }}>{monthLabel}の収支</p>
-            <button onClick={() => router.push('/dashboard/analytics')} className="text-sm px-1" style={{ color: 'var(--text3)' }}>›</button>
+            <button onClick={() => router.push('/dashboard/analytics')} aria-label="集計・グラフを見る"
+              className="w-11 h-11 -mr-2 rounded-full flex items-center justify-center text-lg" style={{ color: 'var(--text3)' }}>›</button>
           </div>
           <div className="flex items-center gap-4">
-            <div className="flex-1 min-w-0 flex flex-col gap-2">
-              <div className="flex items-center justify-between">
-                <p className="text-xs" style={{ color: 'var(--text3)' }}>収入</p>
-                <p className="text-sm font-semibold" style={{ color: 'var(--accent)' }}>¥{monthIncome.toLocaleString()}</p>
+            <div className="flex-1 min-w-0 flex flex-col">
+              <div className="flex items-baseline justify-between gap-2 py-1">
+                <p className="text-xs font-semibold flex items-center gap-1.5 shrink-0" style={{ color: 'var(--text3)' }}>
+                  <span className="w-2 h-2 rounded-full" style={{ backgroundColor: '#15803d' }} />収入
+                </p>
+                <p className="text-base font-bold tabular-nums" style={{ color: '#15803d' }}>¥{monthIncome.toLocaleString()}</p>
               </div>
-              <div className="flex items-center justify-between">
-                <p className="text-xs" style={{ color: 'var(--text3)' }}>支出</p>
-                <p className="text-sm font-semibold" style={{ color: 'var(--text2)' }}>¥{monthTotal.toLocaleString()}</p>
+              <div className="flex items-baseline justify-between gap-2 py-1">
+                <p className="text-xs font-semibold flex items-center gap-1.5 shrink-0" style={{ color: 'var(--text3)' }}>
+                  <span className="w-2 h-2 rounded-full" style={{ backgroundColor: '#dc2626' }} />支出
+                </p>
+                <p className="text-base font-bold tabular-nums" style={{ color: 'var(--text)' }}>¥{monthTotal.toLocaleString()}</p>
               </div>
-              <div className="pt-2 border-t flex items-center justify-between" style={{ borderColor: 'var(--border)' }}>
-                <p className="text-xs font-bold" style={{ color: 'var(--text)' }}>収支</p>
-                <p className="text-base font-bold" style={{ color: balance >= 0 ? 'var(--accent)' : '#ef4444' }}>
+              <div className="mt-3 pt-3 border-t" style={{ borderColor: 'var(--border)' }}>
+                <p className="text-xs font-bold" style={{ color: 'var(--text3)' }}>収支</p>
+                <p className="text-[27px] leading-tight font-extrabold tabular-nums tracking-tight" style={{ color: balance >= 0 ? 'var(--accent)' : '#dc2626' }}>
                   {balance >= 0 ? '+' : ''}¥{balance.toLocaleString()}
                 </p>
               </div>
@@ -326,11 +341,11 @@ export default function DashboardPage() {
             </button>
           </div>
           {monthTotal > 0 && expenseBreakdown.length > 0 && (
-            <ul className="mt-4 pt-3 border-t grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5" style={{ borderColor: 'var(--border)' }}>
+            <ul className="mt-5 pt-4 border-t grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-2" style={{ borderColor: 'var(--border)' }}>
               {expenseBreakdown.map((slice, i) => {
                 const palette = buildPalette(accentColor, Math.max(expenseBreakdown.length, 1))
                 return (
-                  <li key={slice.name} className="flex items-center gap-2 text-xs min-w-0">
+                  <li key={slice.name} className="flex items-center gap-2 text-[13px] min-w-0">
                     <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: palette[i] }} />
                     <span className="flex-1 min-w-0 break-words" style={{ color: 'var(--text2)' }}>{slice.name}</span>
                     <span className="shrink-0 font-semibold tabular-nums" style={{ color: 'var(--text)' }}>¥{slice.amount.toLocaleString()}</span>
@@ -343,15 +358,17 @@ export default function DashboardPage() {
         </div>
 
         {/* カレンダー */}
-        <div className="mt-4">
+        <div className="mt-5">
           <CalendarWidget defaultTab="balance" />
         </div>
 
         {/* クレカ引き落とし一覧 */}
-        <div className="mt-4">
-          <div className="flex items-center justify-between mb-2 px-1">
-            <p className="text-sm font-bold" style={{ color: 'var(--text)' }}>クレカ引き落とし</p>
-            <button onClick={() => router.push('/dashboard/credit-payment')} className="text-xs" style={{ color: 'var(--text3)' }}>家計簿に記録する ›</button>
+        <div className="mt-7">
+          <div className="flex items-center justify-between mb-3 px-1">
+            <p className="text-[15px] font-bold flex items-center gap-2" style={{ color: 'var(--text)' }}>
+              <span className="w-1 h-4 rounded-full shrink-0" style={{ backgroundColor: 'var(--accent)' }} />クレカ引き落とし
+            </p>
+            <button onClick={() => router.push('/dashboard/credit-payment')} className="text-xs font-semibold min-h-[44px] px-2 -mr-2" style={{ color: 'var(--accent)' }}>家計簿に記録する ›</button>
           </div>
           <CreditCardSummaryList />
         </div>
