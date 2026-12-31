@@ -157,6 +157,28 @@ input[type="date"] {
   -webkit-appearance: none;
   appearance: none;
 }
+/* 狭いスマホで開始日・終了日を横に並べたとき、ブラウザ既定の最小幅で
+   終了日側が画面右にはみ出さないよう、内部表示も縮められるようにする */
+input[type="date"]::-webkit-datetime-edit {
+  min-width: 0;
+  padding: 0;
+}
+input[type="date"]::-webkit-date-and-time-value {
+  min-width: 0;
+  text-align: left;
+}
+input[type="date"]::-webkit-calendar-picker-indicator {
+  margin-left: 2px;
+  padding: 0;
+  flex-shrink: 0;
+}
+@media (max-width: 768px) {
+  /* 日付欄はタップでピッカーが開くため、16px強制より少し小さくして
+     2列でも収まるようにする */
+  input[type="date"] {
+    font-size: 15px !important;
+  }
+}
 
 /* iPhoneのSafariは、input/select/textareaの文字が16px未満だとフォーカス時に自動でズームインしてしまう。
    スマホ幅のときだけ16px以上を強制して、入力するたびに勝手に拡大されるのを防ぐ

@@ -237,17 +237,17 @@ export default function TransactionsPage() {
         </div>
 
         {/* 期間選択 */}
-        <div className="no-print rounded-2xl border p-4 flex gap-3" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
-          <div className="flex-1">
+        <div className="no-print rounded-2xl border p-3 sm:p-4 flex gap-2 sm:gap-3" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
+          <div className="flex-1 min-w-0">
             <label className="block text-xs mb-1" style={{ color: 'var(--text3)' }}>開始日</label>
             <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)}
-              className="w-full rounded-xl border px-3 py-2 text-sm outline-none"
+              className="w-full min-w-0 rounded-xl border px-2 py-2 text-sm outline-none"
               style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: 'var(--text)' }} />
           </div>
-          <div className="flex-1">
+          <div className="flex-1 min-w-0">
             <label className="block text-xs mb-1" style={{ color: 'var(--text3)' }}>終了日</label>
             <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)}
-              className="w-full rounded-xl border px-3 py-2 text-sm outline-none"
+              className="w-full min-w-0 rounded-xl border px-2 py-2 text-sm outline-none"
               style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: 'var(--text)' }} />
           </div>
         </div>
