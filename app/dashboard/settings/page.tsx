@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { THEMES, useTheme, type ThemeId } from '@/lib/theme'
+import { FONT_SIZE_OPTIONS, applyFontSize, getStoredFontSize, type FontSizeId } from '@/lib/fontSize'
 import { Page, Header, Card, Btn, Input, Select } from '@/components/ui'
 import { useHousehold } from '@/lib/household'
 import { notifyDataChanged } from '@/lib/events'
@@ -17,7 +18,7 @@ import {
 import { CSS } from '@dnd-kit/utilities'
 import {
   Banknote, Smartphone, Landmark, Package, CreditCard, FileText, Pin, PinOff,
-  ListPlus, History, RefreshCw, Bell, Wallet, TrendingUp, Palette, ChevronUp, ChevronDown,
+  ListPlus, History, RefreshCw, Bell, Wallet, TrendingUp, Palette, ChevronUp, ChevronDown, Type,
 } from 'lucide-react'
 
 type CostType = '固定費' | '生活費' | '特別費'
@@ -65,7 +66,7 @@ export default function SettingsPage() {
   const [newPaymentDay, setNewPaymentDay] = useState('10')
   const [newDebitPmId, setNewDebitPmId] = useState('')
   const [pmError, setPmError] = useState('')
-  const [tab, setTab] = useState<'accounts' | 'payments' | 'theme' | 'opening' | 'alert' | 'muse'>('accounts')
+  const [tab, setTab] = useState<'accounts' | 'payments' | 'theme' | 'opening' | 'alert' | 'muse' | 'fontsize'>('accounts')
   const [view, setView] = useState<'menu' | 'tabs'>('menu')
   // どのメニュー項目から来たかで、タブバーに出す項目を絞る
   const [tabScope, setTabScope] = useState<string[]>(['accounts', 'payments', 'opening', 'theme', 'alert'])
@@ -93,6 +94,12 @@ export default function SettingsPage() {
   const [creditAlertDays, setCreditAlertDays] = useState(7)
   const [creditUrgentDays, setCreditUrgentDays] = useState(1)
   const { themeId, setThemeId } = useTheme()
+  const [fontSize, setFontSizeState] = useState<FontSizeId>('standard')
+  useEffect(() => { setFontSizeState(getStoredFontSize()) }, [])
+  const changeFontSize = (id: FontSizeId) => {
+    applyFontSize(id)
+    setFontSizeState(id)
+  }
   const { householdId, inviteCode, members, joinHousehold } = useHousehold()
   const [joinCode, setJoinCode] = useState('')
   const [joinError, setJoinError] = useState('')
@@ -452,6 +459,7 @@ export default function SettingsPage() {
     { id: 'payments', label: '資産科目' },
     { id: 'opening', label: '繰越残高' },
     { id: 'theme', label: 'テーマ' },
+    { id: 'fontsize', label: '文字の大きさ' },
     { id: 'alert', label: 'アラート' },
     { id: 'muse', label: 'Muse連携' },
   ] as const
@@ -468,6 +476,7 @@ export default function SettingsPage() {
     { icon: Wallet, label: '予算管理', onClick: () => router.push('/dashboard/budget') },
     { icon: TrendingUp, label: '投資管理', onClick: () => router.push('/dashboard/investments') },
     { icon: Palette, label: 'テーマカラー', onClick: () => openTab('theme', ['theme']) },
+    { icon: Type, label: '文字の大きさ', onClick: () => openTab('fontsize', ['fontsize']) },
     { icon: Wallet, label: 'Muse連携（合言葉）', onClick: () => { openTab('muse', ['muse']); fetchApiKeys() } },
   ]
   const visibleTabs = tabs
@@ -934,6 +943,40 @@ export default function SettingsPage() {
               style={{ backgroundColor: 'var(--accent)' }}>
               {openingSaved ? '✓ 保存しました' : openingSaving ? '保存中...' : '繰越残高を保存'}
             </button>
+          </div>
+        )}
+
+        {/* 文字の大きさ */}
+        {tab === 'fontsize' && (
+          <div className="flex flex-col gap-3">
+            <p className="text-sm px-1" style={{ color: 'var(--text2)' }}>
+              画面の文字の大きさを選べます。選んだ大きさはこの端末に保存され、開き直してもそのままです。他の人の画面には影響しません。
+            </p>
+            {FONT_SIZE_OPTIONS.map(option => (
+              <button
+                key={option.id}
+                type="button"
+                onClick={() => changeFontSize(option.id)}
+                aria-pressed={fontSize === option.id}
+                className="w-full flex items-center gap-3 p-4 rounded-2xl border text-left transition-all active:scale-[0.99]"
+                style={{
+                  backgroundColor: 'var(--bg2)',
+                  borderColor: fontSize === option.id ? 'var(--accent)' : 'var(--border)',
+                  boxShadow: fontSize === option.id ? '0 0 0 1px var(--accent)' : 'none',
+                }}
+              >
+                <span className="flex-1 min-w-0">
+                  <span className="block text-base font-bold" style={{ color: 'var(--text)' }}>{option.label}</span>
+                  <span className="block text-sm mt-0.5" style={{ color: 'var(--text2)' }}>{option.description}</span>
+                </span>
+                {fontSize === option.id && (
+                  <span className="text-sm font-medium shrink-0" style={{ color: 'var(--accent)' }}>✓ 選択中</span>
+                )}
+              </button>
+            ))}
+            <p className="text-sm px-1" style={{ color: 'var(--text2)' }}>
+              見本：家計簿の文字はこの大きさで表示されます。
+            </p>
           </div>
         )}
 

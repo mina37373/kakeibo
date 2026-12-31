@@ -14,9 +14,13 @@ export const metadata: Metadata = {
   },
 };
 
-// ページ読み込み直後(Reactより先)にテーマを適用してフラッシュを防ぐ
+// ページ読み込み直後(Reactより先)にテーマと文字サイズを適用してフラッシュを防ぐ
+// 文字サイズのキー・値は lib/fontSize.ts とそろえる
 const themeInitScript = `(function(){
   try {
+    var fontSize = localStorage.getItem('kakeibo-font-size');
+    if (fontSize !== 'large' && fontSize !== 'xlarge') fontSize = 'standard';
+    document.documentElement.setAttribute('data-font-size', fontSize);
     var id = localStorage.getItem('kakeibo-theme') || 'light';
     var map = ${JSON.stringify(THEME_VARS_MAP)};
     var root = document.documentElement;
