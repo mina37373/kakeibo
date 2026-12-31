@@ -124,9 +124,20 @@ export default function SettingsPage() {
     if (accs) setAccounts(accs)
     const { data: pms } = await supabase.from('payment_methods').select('*').eq('household_id', householdId).order('created_at')
     if (pms) {
-      // Restore saved order from localStorage
+      // 並び替えを保存した科目（display_order が資産2000番台／負債3000番台）が
+      // あれば、その順番を優先する（別の端末で並び替えた場合も反映される）。
+      // まだ並び替えていない場合は従来どおりこの端末の保存順を使う。
+      const orderByAccount = new Map((accs ?? []).map((a: Account) => [a.id, a.display_order]))
+      const hasSavedBand = pms.some((p: PaymentMethod) => (orderByAccount.get(p.account_id) ?? 0) >= 2000)
       const savedOrder: string[] = JSON.parse(localStorage.getItem('pm_order') ?? '[]')
-      if (savedOrder.length > 0) {
+      if (hasSavedBand) {
+        const savedIdx = new Map(savedOrder.map((id, i) => [id, i]))
+        const bandKey = (p: PaymentMethod) => {
+          const d = orderByAccount.get(p.account_id)
+          return typeof d === 'number' && d >= 2000 ? d : 100000 + (savedIdx.get(p.id) ?? 9999)
+        }
+        setPaymentMethods([...pms].sort((a: PaymentMethod, b: PaymentMethod) => bandKey(a) - bandKey(b)))
+      } else if (savedOrder.length > 0) {
         const map = Object.fromEntries(pms.map((p: PaymentMethod) => [p.id, p]))
         const ordered = [
           ...savedOrder.filter(id => map[id]).map(id => map[id]),
@@ -354,9 +365,9 @@ export default function SettingsPage() {
   )
 
   const saveAccountOrder = async (type: string, reordered: Account[]) => {
-    // 区分ごとに帯を分ける（支出と収入で同じ display_order になると
+    // 区分ごとに帯を分ける（区分同士で同じ display_order になると
     // 再読み込み時の並びが不定になるため）
-    const base = type === 'income' ? 1000 : 0
+    const base = type === 'income' ? 1000 : type === 'asset' ? 2000 : type === 'liability' ? 3000 : 0
     const previous = accounts
     // optimistic update
     setAccounts(prev => {
@@ -411,20 +422,91 @@ export default function SettingsPage() {
     </span>
   )
 
-  const handlePmDragEnd = (event: DragEndEvent, kind: string) => {
+  // 資産科目・負債科目（クレジットカード等）の並び替え。
+  // 種類（現金・銀行など）の中での順番を変え、紐づく科目の display_order に
+  // 保存するので、資産・収支画面や月次レポートにも反映される。
+  // 保存に失敗したら元の順番に戻して知らせる。
+  const ASSET_KIND_ORDER = ['cash', 'bank', 'emoney', 'other']
+  const LIABILITY_KIND_ORDER = ['credit_card', 'other_liability']
+  const savePmOrder = async (nextPms: PaymentMethod[], kind: string) => {
+    const isLiability = LIABILITY_KIND_ORDER.includes(kind)
+    const type = isLiability ? 'liability' : 'asset'
+    const kindOrder = isLiability ? LIABILITY_KIND_ORDER : ASSET_KIND_ORDER
+    const previousPms = paymentMethods
+    const previousAccounts = accounts
+    const previousSavedOrder = localStorage.getItem('pm_order')
+    setPaymentMethods(nextPms)
+    localStorage.setItem('pm_order', JSON.stringify(nextPms.map(p => p.id)))
+    // 種類の並び順に沿って、その区分の科目すべてに順番を振り直す
+    // （支払方法に紐づいていない科目は末尾に今の順番のまま置く）
+    const accountById = new Map(accounts.map(a => [a.id, a]))
+    const orderedAccounts: Account[] = []
+    const seen = new Set<string>()
+    for (const k of kindOrder) {
+      for (const pm of nextPms.filter(p => p.kind === k)) {
+        const acc = accountById.get(pm.account_id)
+        if (acc && acc.type === type && !seen.has(acc.id)) {
+          orderedAccounts.push(acc)
+          seen.add(acc.id)
+        }
+      }
+    }
+    for (const acc of accounts.filter(a => a.type === type)) {
+      if (!seen.has(acc.id)) orderedAccounts.push(acc)
+    }
+    const base = isLiability ? 3000 : 2000
+    setAccounts(prev => {
+      const others = prev.filter(a => a.type !== type)
+      return [...others, ...orderedAccounts.map((a, i) => ({ ...a, display_order: base + i }))]
+    })
+    const results = await Promise.all(orderedAccounts.map((a, i) => {
+      const q = supabase.from('accounts').update({ display_order: base + i }).eq('id', a.id)
+      return householdId ? q.eq('household_id', householdId) : q
+    }))
+    if (results.some(r => r.error)) {
+      setPaymentMethods(previousPms)
+      setAccounts(previousAccounts)
+      if (previousSavedOrder === null) localStorage.removeItem('pm_order')
+      else localStorage.setItem('pm_order', previousSavedOrder)
+      alert('並び順を保存できませんでした。通信状態を確認して、もう一度お試しください。')
+    }
+  }
+
+  const reorderPmWithinKind = async (kind: string, oldIdx: number, newIdx: number) => {
+    const kindItems = paymentMethods.filter(p => p.kind === kind)
+    if (oldIdx < 0 || newIdx < 0 || oldIdx >= kindItems.length || newIdx >= kindItems.length || oldIdx === newIdx) return
+    const reordered = arrayMove(kindItems, oldIdx, newIdx)
+    let i = 0
+    const nextPms = paymentMethods.map(p => (p.kind === kind ? reordered[i++] : p))
+    await savePmOrder(nextPms, kind)
+  }
+
+  const handlePmDragEnd = async (event: DragEndEvent, kind: string) => {
     const { active, over } = event
     if (!over || active.id === over.id) return
-    setPaymentMethods(prev => {
-      const kindItems = prev.filter(p => p.kind === kind)
-      const others = prev.filter(p => p.kind !== kind)
-      const oldIdx = kindItems.findIndex(p => p.id === active.id)
-      const newIdx = kindItems.findIndex(p => p.id === over.id)
-      const reordered = arrayMove(kindItems, oldIdx, newIdx)
-      const next = [...others, ...reordered]
-      localStorage.setItem('pm_order', JSON.stringify(next.map(p => p.id)))
-      return next
-    })
+    const kindItems = paymentMethods.filter(p => p.kind === kind)
+    const oldIdx = kindItems.findIndex(p => p.id === active.id)
+    const newIdx = kindItems.findIndex(p => p.id === over.id)
+    await reorderPmWithinKind(kind, oldIdx, newIdx)
   }
+
+  // ドラッグが難しいスマホ向けの確実な並び替え（↑↓ボタン）
+  const movePmButtons = (pm: PaymentMethod, idx: number, total: number) => (
+    <span className="flex items-center gap-1 shrink-0">
+      <button type="button" onClick={() => reorderPmWithinKind(pm.kind, idx, idx - 1)} disabled={idx === 0}
+        aria-label={`${pm.name}を上へ`} title="上へ"
+        className="flex items-center justify-center rounded-lg border disabled:opacity-30"
+        style={{ width: 40, height: 36, borderColor: 'var(--border)', color: 'var(--text2)', backgroundColor: 'var(--bg3)' }}>
+        <ChevronUp size={18} />
+      </button>
+      <button type="button" onClick={() => reorderPmWithinKind(pm.kind, idx, idx + 1)} disabled={idx === total - 1}
+        aria-label={`${pm.name}を下へ`} title="下へ"
+        className="flex items-center justify-center rounded-lg border disabled:opacity-30"
+        style={{ width: 40, height: 36, borderColor: 'var(--border)', color: 'var(--text2)', backgroundColor: 'var(--bg3)' }}>
+        <ChevronDown size={18} />
+      </button>
+    </span>
+  )
 
   const [apiKeys, setApiKeys] = useState<{ id: string; label: string; created_at: string; revoked_at: string | null }[]>([])
   const [issuedKey, setIssuedKey] = useState('')
@@ -797,6 +879,7 @@ export default function SettingsPage() {
               </div>
             </Card>
 
+            <p className="text-xs px-1" style={{ color: 'var(--text3)' }}>≡をドラッグ、または↑↓ボタンで並び替えできます</p>
             {(pmScope === 'asset' ? ['cash', 'bank', 'emoney', 'other'] as const : ['credit_card', 'other_liability'] as const).map(kind => {
               const items = paymentMethods.filter(pm => pm.kind === kind)
               if (items.length === 0) return null
@@ -808,17 +891,18 @@ export default function SettingsPage() {
                   <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={e => handlePmDragEnd(e, kind)}>
                     <SortableContext items={items.map(p => p.id)} strategy={rectSortingStrategy}>
                       <div className="flex flex-col gap-1.5 md:grid md:grid-cols-2 md:items-start">
-                        {items.map(pm => {
+                        {items.map((pm, pmIdx) => {
                           const linkedPm = pm.kind === 'credit_card' && pm.debit_pm_id
                             ? paymentMethods.find(p => p.id === pm.debit_pm_id) : null
                           return (
                             <SortableItem key={pm.id} id={pm.id}>
                               {handle => (
-                                <div className="rounded-xl border px-3 py-3 flex items-center gap-2"
+                                <div className="rounded-xl border px-3 py-3 flex flex-col gap-1.5"
                                   style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
+                                  <div className="flex items-center gap-2">
                                   {handle}
                                   <div className="flex-1 min-w-0">
-                                    <p className="text-sm" style={{ color: 'var(--text)' }}>{pm.name}</p>
+                                    <p className="text-sm break-words" style={{ color: 'var(--text)' }}>{pm.name}</p>
                                     {pm.kind === 'credit_card' && pm.closing_day && (
                                       <p className="text-xs flex items-center gap-1" style={{ color: 'var(--text3)' }}>
                                         <span>締め{pm.closing_day}日 / 引き落とし{pm.payment_day}日</span>
@@ -843,6 +927,10 @@ export default function SettingsPage() {
                                     )}
                                   </div>
                                   <button onClick={() => deletePaymentMethod(pm.id, pm.account_id)} className="text-xs opacity-40 hover:opacity-100 shrink-0" style={{ color: 'var(--text3)' }}>削除</button>
+                                  </div>
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    {movePmButtons(pm, pmIdx, items.length)}
+                                  </div>
                                 </div>
                               )}
                             </SortableItem>
