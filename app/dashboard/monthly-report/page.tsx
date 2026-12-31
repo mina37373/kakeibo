@@ -10,7 +10,7 @@ import { monthEndStr, periodLabel, periodMonths } from '@/lib/date'
 import { fetchAllRows } from '@/lib/fetchAll'
 import { Printer } from 'lucide-react'
 
-type Account = { id: string; name: string; type: string }
+type Account = { id: string; name: string; type: string; display_order?: number | null }
 type Entry = {
   account_id: string
   debit_amount: number | null
@@ -61,7 +61,7 @@ export default function MonthlyReportPage() {
   const fetchData = async () => {
     if (!householdId) return
     setLoading(true)
-    const { data: accs } = await supabase.from('accounts').select('id, name, type').eq('household_id', householdId).order('display_order')
+    const { data: accs } = await supabase.from('accounts').select('id, name, type, display_order').eq('household_id', householdId).order('display_order')
     const { data: pms } = await supabase.from('payment_methods').select('account_id, kind').eq('household_id', householdId)
     setKindByAccount(new Map((pms ?? []).map((p: any) => [p.account_id, p.kind])))
     const rows = await fetchAllRows(() => supabase
@@ -141,10 +141,23 @@ export default function MonthlyReportPage() {
         return { ...a, balance: a.type === 'asset' ? debit - credit : credit - debit }
       })
     const groupedAssets = ASSET_GROUPS.map((g, gi) => {
-      const list = balances.filter(a => a.type === 'asset' && assetGroupIndex(a.name, kindByAccount.get(a.id)) === gi && a.balance !== 0)
+      // 設定画面で並び替えた資産（display_order 2000番台）はその順番で表示する
+      const list = balances
+        .filter(a => a.type === 'asset' && assetGroupIndex(a.name, kindByAccount.get(a.id)) === gi && a.balance !== 0)
+        .sort((a, b) => {
+          const ka = typeof a.display_order === 'number' && a.display_order >= 2000 ? a.display_order : 100000
+          const kb = typeof b.display_order === 'number' && b.display_order >= 2000 ? b.display_order : 100000
+          return ka - kb
+        })
       return { label: g.label, list, subtotal: list.reduce((s, a) => s + a.balance, 0) }
     }).filter(g => g.list.length > 0)
-    const liabilities = balances.filter(a => a.type === 'liability' && a.balance !== 0)
+    const liabilities = balances
+      .filter(a => a.type === 'liability' && a.balance !== 0)
+      .sort((a, b) => {
+        const ka = typeof a.display_order === 'number' && a.display_order >= 3000 ? a.display_order : 100000
+        const kb = typeof b.display_order === 'number' && b.display_order >= 3000 ? b.display_order : 100000
+        return ka - kb
+      })
     const assetTotal = balances.filter(a => a.type === 'asset').reduce((s, a) => s + a.balance, 0)
     const liabilityTotal = balances.filter(a => a.type === 'liability').reduce((s, a) => s + a.balance, 0)
 

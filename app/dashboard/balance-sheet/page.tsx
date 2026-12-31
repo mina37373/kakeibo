@@ -10,7 +10,7 @@ import { fetchAllRows } from '@/lib/fetchAll'
 import { downloadCSV } from '@/lib/csv'
 import { Download, Printer } from 'lucide-react'
 
-type AccountBalance = { id: string; name: string; type: string; balance: number; kind?: string | null }
+type AccountBalance = { id: string; name: string; type: string; balance: number; kind?: string | null; display_order?: number | null }
 type DetailLine = { memo: string; amount: number; sign: '+' | '-' }
 type TxnDetail = { txnId: string; total: number; sign: '+' | '-'; lines: DetailLine[] }
 type DetailGroup = { key: string; date: string; description: string; total: number; sign: '+' | '-'; txns: TxnDetail[] }
@@ -43,7 +43,7 @@ export default function BalanceSheetPage() {
   const fetchData = async () => {
     if (!householdId) return
     setLoading(true)
-    const { data: accs } = await supabase.from('accounts').select('id, name, type').eq('household_id', householdId).order('display_order')
+    const { data: accs } = await supabase.from('accounts').select('id, name, type, display_order').eq('household_id', householdId).order('display_order')
     const { data: pms } = await supabase.from('payment_methods').select('account_id, kind').eq('household_id', householdId)
     const kindByAccount = new Map((pms ?? []).map((p: any) => [p.account_id, p.kind]))
     const entries = await fetchAllRows(() => supabase
@@ -66,7 +66,7 @@ export default function BalanceSheetPage() {
           const d = debitMap[a.id] ?? 0
           const c = creditMap[a.id] ?? 0
           const balance = a.type === 'asset' ? d - c : c - d
-          return { id: a.id, name: a.name, type: a.type, balance, kind: kindByAccount.get(a.id) ?? null }
+          return { id: a.id, name: a.name, type: a.type, balance, kind: kindByAccount.get(a.id) ?? null, display_order: a.display_order ?? null }
         }))
     }
     setLoading(false)
@@ -193,10 +193,21 @@ export default function BalanceSheetPage() {
   const groupedAssets = assetGroups.map((g, gi) => {
     const list = assets
       .filter(a => groupIndexOf(a) === gi)
-      .sort((a, b) => orderInGroup(a) - orderInGroup(b))
+      .sort((a, b) => {
+        // 設定画面で並び替えた資産（display_order 2000番台）はその順番を優先。
+        // まだ並び替えていない資産は従来の名前順のまま。
+        const ka = typeof a.display_order === 'number' && a.display_order >= 2000 ? a.display_order : 100000 + orderInGroup(a)
+        const kb = typeof b.display_order === 'number' && b.display_order >= 2000 ? b.display_order : 100000 + orderInGroup(b)
+        return ka - kb
+      })
     return { label: g.label, list, subtotal: list.reduce((sum, a) => sum + a.balance, 0) }
   })
-  const visibleLiabilities = showZero ? liabilities : liabilities.filter(a => a.balance !== 0)
+  const sortedLiabilities = [...liabilities].sort((a, b) => {
+    const ka = typeof a.display_order === 'number' && a.display_order >= 3000 ? a.display_order : 100000
+    const kb = typeof b.display_order === 'number' && b.display_order >= 3000 ? b.display_order : 100000
+    return ka - kb
+  })
+  const visibleLiabilities = showZero ? sortedLiabilities : sortedLiabilities.filter(a => a.balance !== 0)
 
   const renderAccountRows = (list: AccountBalance[], type: 'asset' | 'liability') => list.map(a => (
     <div key={a.id} className={a.balance === 0 ? 'no-print' : undefined}>
@@ -319,7 +330,7 @@ export default function BalanceSheetPage() {
       rows.push([`資産（${group.label}）`, `${group.label}小計`, group.subtotal])
     })
     rows.push(['資産', '資産合計', totalAssets])
-    liabilities.forEach(a => rows.push(['負債', a.name, a.balance]))
+    sortedLiabilities.forEach(a => rows.push(['負債', a.name, a.balance]))
     rows.push(['負債', '負債合計', totalLiabilities])
     rows.push(['', '純資産', netWorth])
     downloadCSV(`資産_${asOfDate}時点.csv`, rows)
