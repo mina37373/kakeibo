@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import { timingSafeEqual } from 'crypto'
+import { createHash, timingSafeEqual } from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 
 /**
@@ -118,8 +118,23 @@ export async function fetchAllRows(
  * 全件を返す（カラム未移行の本番環境でも既存画面と同じ見え方にする）。
  */
 export function filterHouseholdRows(rows: Row[], householdId: string): Row[] {
-  const mine = rows.filter((r) => str(r, 'household_id') === householdId)
-  return mine.length > 0 ? mine : rows
+  // 複数世帯が存在する前提では、自分の世帯の行が0件でも他世帯の行を返さない。
+  return rows.filter((r) => str(r, 'household_id') === householdId)
+}
+
+/** 合言葉は平文で保存せず、SHA-256ハッシュだけを household_api_keys に置く。 */
+export function hashApiKey(key: string): string {
+  return createHash('sha256').update(key).digest('hex')
+}
+
+export function serviceClient(): SupabaseClient | null {
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+  if (!serviceRoleKey) return null
+  const supabaseUrl =
+    process.env.SUPABASE_URL ?? 'https://webyskbzzlsxujpwvxgd.supabase.co'
+  return createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  })
 }
 
 /** select('*') で全行取得。失敗したら null（呼び出し側で代替判定に回す）。 */
@@ -248,35 +263,40 @@ async function resolveHouseholdAndUser(
 export async function authorizeShiro(
   req: NextRequest,
 ): Promise<ShiroContext | NextResponse> {
-  const secret = process.env.SHIRO_API_SECRET
-  if (!secret) {
-    return NextResponse.json(
-      { error: 'SHIRO_API_SECRET が未設定のため、このAPIは無効です' },
-      { status: 503 },
-    )
-  }
-  if (!secretMatches(req.headers.get('x-shiro-secret'), secret)) {
+  const provided = req.headers.get('x-shiro-secret')
+  if (!provided) {
     return NextResponse.json({ error: '認証に失敗しました' }, { status: 401 })
   }
-
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
-  if (!serviceRoleKey) {
+  const supabase = serviceClient()
+  if (!supabase) {
     return NextResponse.json(
       { error: 'SUPABASE_SERVICE_ROLE_KEY が未設定です' },
       { status: 503 },
     )
   }
 
-  const supabaseUrl =
-    process.env.SUPABASE_URL ?? 'https://webyskbzzlsxujpwvxgd.supabase.co'
-  const supabase = createClient(supabaseUrl, serviceRoleKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  })
+  // 1) 従来の環境変数の合言葉（美奈さんの世帯）
+  const secret = process.env.SHIRO_API_SECRET
+  if (secret && secretMatches(provided, secret)) {
+    const resolved = await resolveHouseholdAndUser(supabase)
+    if (resolved instanceof NextResponse) return resolved
+    return { supabase, householdId: resolved.householdId, userId: resolved.userId }
+  }
 
-  const resolved = await resolveHouseholdAndUser(supabase)
-  if (resolved instanceof NextResponse) return resolved
-
-  return { supabase, householdId: resolved.householdId, userId: resolved.userId }
+  // 2) 世帯ごとの合言葉（設定画面で本人が発行。ハッシュ照合のみ）
+  const { data: keyRow, error } = await supabase
+    .from('household_api_keys')
+    .select('household_id, user_id, revoked_at')
+    .eq('key_hash', hashApiKey(provided))
+    .maybeSingle()
+  if (!error && keyRow && !keyRow.revoked_at) {
+    return {
+      supabase,
+      householdId: keyRow.household_id as string,
+      userId: keyRow.user_id as string,
+    }
+  }
+  return NextResponse.json({ error: '認証に失敗しました' }, { status: 401 })
 }
 
 export function isErrorResponse(
@@ -300,9 +320,8 @@ export async function fetchMaster<T>(
   if (error) return { data: null, error }
   const rows = (data ?? []) as Row[]
 
-  const mine = rows.filter((r) => str(r, 'household_id') === householdId)
-  // 世帯に紐づく行があればそれだけ、無ければ全件（既存画面と同じ見え方）
-  const target = mine.length > 0 ? mine : rows
+  // 自分の世帯の行だけ。0件でも他世帯のマスタは返さない。
+  const target = rows.filter((r) => str(r, 'household_id') === householdId)
 
   const sorted = [...target].sort((a, b) => {
     const ao = typeof a.display_order === 'number' ? a.display_order : null

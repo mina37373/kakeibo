@@ -52,6 +52,22 @@ function badRequest(message: string, extra?: Record<string, unknown>) {
   return NextResponse.json({ error: message, ...extra }, { status: 400 })
 }
 
+/** 取引が自分の世帯のものか確認する。他世帯の取引は存在しないものとして扱う。 */
+async function ownTransaction(
+  supabase: ReturnType<typeof Object> & {
+    from: (t: string) => any // eslint-disable-line @typescript-eslint/no-explicit-any
+  },
+  transactionId: string,
+  householdId: string,
+): Promise<boolean> {
+  const { data } = await supabase
+    .from('transactions')
+    .select('id, household_id')
+    .eq('id', transactionId)
+    .maybeSingle()
+  return !!data && data.household_id === householdId
+}
+
 type ParsedLine = {
   account: string
   amount: number
@@ -289,6 +305,9 @@ export async function PATCH(req: NextRequest) {
     typeof body.from_account === 'string' ? body.from_account.trim() : ''
   const toAccountName =
     typeof body.to_account === 'string' ? body.to_account.trim() : ''
+  if (!(await ownTransaction(ctx.supabase, transactionId, ctx.householdId))) {
+    return NextResponse.json({ error: '取引が見つかりません' }, { status: 404 })
+  }
   if (fromAccountName || toAccountName) {
     if (!fromAccountName || !toAccountName) {
       return badRequest('from_account と to_account は両方指定してください')
@@ -409,11 +428,11 @@ export async function PUT(req: NextRequest) {
 
   const { data: txn, error: txnError } = await supabase
     .from('transactions')
-    .select('id, date, description')
+    .select('id, date, description, household_id')
     .eq('id', transactionId)
     .maybeSingle()
   if (txnError) return dbError('取引の取得に失敗しました', txnError)
-  if (!txn) {
+  if (!txn || txn.household_id !== householdId) {
     return NextResponse.json({ error: '取引が見つかりません' }, { status: 404 })
   }
   // 日付・摘要は変更不可。指定されていて元の値と違う場合は受け付けない。
@@ -594,11 +613,11 @@ export async function DELETE(req: NextRequest) {
 
   const { data: txn, error: txnError } = await supabase
     .from('transactions')
-    .select('id, date, description')
+    .select('id, date, description, household_id')
     .eq('id', transactionId)
     .maybeSingle()
   if (txnError) return dbError('取引の取得に失敗しました', txnError)
-  if (!txn) {
+  if (!txn || txn.household_id !== ctx.householdId) {
     return NextResponse.json({ error: '取引が見つかりません' }, { status: 404 })
   }
 

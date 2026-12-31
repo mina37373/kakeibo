@@ -64,7 +64,7 @@ export default function SettingsPage() {
   const [newPaymentDay, setNewPaymentDay] = useState('10')
   const [newDebitPmId, setNewDebitPmId] = useState('')
   const [pmError, setPmError] = useState('')
-  const [tab, setTab] = useState<'accounts' | 'payments' | 'theme' | 'opening' | 'alert'>('accounts')
+  const [tab, setTab] = useState<'accounts' | 'payments' | 'theme' | 'opening' | 'alert' | 'muse'>('accounts')
   const [view, setView] = useState<'menu' | 'tabs'>('menu')
   // どのメニュー項目から来たかで、タブバーに出す項目を絞る
   const [tabScope, setTabScope] = useState<string[]>(['accounts', 'payments', 'opening', 'theme', 'alert'])
@@ -368,12 +368,41 @@ export default function SettingsPage() {
     })
   }
 
+  const [apiKeys, setApiKeys] = useState<{ id: string; label: string; created_at: string; revoked_at: string | null }[]>([])
+  const [issuedKey, setIssuedKey] = useState('')
+  const [apiKeyError, setApiKeyError] = useState('')
+  const apiKeyHeaders = async () => {
+    const { data: { session } } = await supabase.auth.getSession()
+    return { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token ?? ''}` }
+  }
+  const fetchApiKeys = async () => {
+    try {
+      const res = await fetch('/api/api-keys', { headers: await apiKeyHeaders() })
+      const json = await res.json()
+      if (!res.ok) { setApiKeyError(json.error ?? '取得できませんでした'); return }
+      setApiKeys(json.keys ?? []); setApiKeyError('')
+    } catch { setApiKeyError('取得できませんでした') }
+  }
+  const issueApiKey = async () => {
+    try {
+      const res = await fetch('/api/api-keys', { method: 'POST', headers: await apiKeyHeaders(), body: JSON.stringify({ label: 'Muse連携' }) })
+      const json = await res.json()
+      if (!res.ok) { setApiKeyError(json.error ?? '発行できませんでした'); return }
+      setIssuedKey(json.key); setApiKeyError(''); fetchApiKeys()
+    } catch { setApiKeyError('発行できませんでした') }
+  }
+  const revokeApiKey = async (id: string) => {
+    await fetch('/api/api-keys', { method: 'DELETE', headers: await apiKeyHeaders(), body: JSON.stringify({ id }) })
+    fetchApiKeys()
+  }
+
   const tabs = [
     { id: 'accounts', label: '費用科目' },
     { id: 'payments', label: '資産科目' },
     { id: 'opening', label: '繰越残高' },
     { id: 'theme', label: 'テーマ' },
     { id: 'alert', label: 'アラート' },
+    { id: 'muse', label: 'Muse連携' },
   ] as const
 
   const openTab = (t: typeof tab, scope: string[], pScope: 'asset' | 'credit' = 'asset') => {
@@ -388,6 +417,7 @@ export default function SettingsPage() {
     { icon: Wallet, label: '予算管理', onClick: () => router.push('/dashboard/budget') },
     { icon: TrendingUp, label: '投資管理', onClick: () => router.push('/dashboard/investments') },
     { icon: Palette, label: 'テーマカラー', onClick: () => openTab('theme', ['theme']) },
+    { icon: Wallet, label: 'Muse連携（合言葉）', onClick: () => { openTab('muse', ['muse']); fetchApiKeys() } },
   ]
   const visibleTabs = tabs
     .filter(t => tabScope.includes(t.id))
@@ -959,6 +989,36 @@ export default function SettingsPage() {
           </div>
         )}
 
+        {tab === 'muse' && (
+          <Card>
+            <p className="text-sm font-medium mb-2" style={{ color: 'var(--text)' }}>Muse連携の合言葉</p>
+            <p className="text-xs mb-3" style={{ color: 'var(--text2)' }}>
+              自分のMuseに家計簿の入力を頼むための合言葉です。発行すると一度だけ表示されます。
+              自分のMuseの安全な接続に登録してください。チャットに貼らないでください。
+              この合言葉では、自分の家計簿にしか入力できません。
+            </p>
+            {apiKeyError && <p className="text-xs mb-3" style={{ color: '#ef4444' }}>{apiKeyError}</p>}
+            {issuedKey && (
+              <div className="mb-3">
+                <p className="text-xs mb-1" style={{ color: 'var(--text2)' }}>発行した合言葉（一度だけ表示）</p>
+                <p className="text-xs break-all select-all rounded-lg border p-2" style={{ borderColor: 'var(--border)', color: 'var(--text)' }}>{issuedKey}</p>
+                <button className="text-xs mt-2" style={{ color: 'var(--accent)' }}
+                  onClick={() => navigator.clipboard?.writeText(issuedKey)}>コピーする</button>
+              </div>
+            )}
+            <Btn onClick={issueApiKey}>合言葉を発行する</Btn>
+            <div className="mt-4 flex flex-col gap-2">
+              {apiKeys.map(k => (
+                <div key={k.id} className="flex items-center gap-2 text-xs" style={{ color: 'var(--text2)' }}>
+                  <span className="flex-1">{k.label}（{new Date(k.created_at).toLocaleDateString('ja-JP')}発行）{k.revoked_at ? '・失効済み' : ''}</span>
+                  {!k.revoked_at && (
+                    <button style={{ color: '#ef4444' }} onClick={() => revokeApiKey(k.id)}>失効する</button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </Card>
+        )}
       </main>
     </Page>
   )
