@@ -6,7 +6,7 @@ import { supabase } from '@/lib/supabase'
 import { useHousehold } from '@/lib/household'
 import { Page, Header } from '@/components/ui'
 import { useTheme } from '@/lib/theme'
-import { monthEndStr } from '@/lib/date'
+import { monthEndStr, periodLabel } from '@/lib/date'
 import { fetchAllRows } from '@/lib/fetchAll'
 
 type CategoryTotal = { name: string; total: number; color: string; prevTotal: number; budget: number }
@@ -47,9 +47,11 @@ export default function AnalyticsPage() {
   const [categoryTotals, setCategoryTotals] = useState<CategoryTotal[]>([])
   const [totalExpense, setTotalExpense] = useState(0)
   const [totalIncome, setTotalIncome] = useState(0)
-  const [summaryPeriod, setSummaryPeriod] = useState<'month' | 'year'>('month')
+  const [summaryPeriod, setSummaryPeriod] = useState<'month' | 'twoMonths' | 'year'>('month')
   const [yearIncome, setYearIncome] = useState(0)
   const [yearExpense, setYearExpense] = useState(0)
+  const [prevIncome, setPrevIncome] = useState(0)
+  const [prevExpense, setPrevExpense] = useState(0)
   const today0 = new Date()
   const [month, setMonth] = useState(`${today0.getFullYear()}-${String(today0.getMonth() + 1).padStart(2, '0')}`)
   const [loading, setLoading] = useState(true)
@@ -323,6 +325,10 @@ export default function AnalyticsPage() {
           const name = e.accounts?.name ?? '不明'
           prevExpTotals[name] = (prevExpTotals[name] ?? 0) + e.debit_amount
         })
+
+      setPrevExpense(Object.values(prevExpTotals).reduce((sum, v) => sum + v, 0))
+      setPrevIncome((prevData ?? []).filter((e: any) => e.accounts?.type === 'income' && e.credit_amount > 0)
+        .reduce((sum: number, e: any) => sum + e.credit_amount, 0))
 
       const incTotals: Record<string, number> = {}
       let incTotal = 0
@@ -639,22 +645,22 @@ export default function AnalyticsPage() {
             />
           </div>
           <div className="flex rounded-lg overflow-hidden border text-xs mb-3" style={{ borderColor: 'var(--border)' }}>
-            {(['month', 'year'] as const).map(p => (
+            {(['month', 'twoMonths', 'year'] as const).map(p => (
               <button key={p} onClick={() => setSummaryPeriod(p)}
                 className="flex-1 py-1 font-medium"
                 style={{ backgroundColor: summaryPeriod === p ? 'var(--accent)' : 'transparent', color: summaryPeriod === p ? '#fff' : 'var(--text3)' }}>
-                {p === 'month' ? '対象月' : `今年（${month.slice(0, 4)}年1月〜）`}
+                {p === 'month' ? '1か月' : p === 'twoMonths' ? '2か月' : `今年（${month.slice(0, 4)}年1月〜）`}
               </button>
             ))}
           </div>
           {(() => {
-            const inc = summaryPeriod === 'month' ? totalIncome : yearIncome
-            const exp = summaryPeriod === 'month' ? totalExpense : yearExpense
+            const inc = summaryPeriod === 'month' ? totalIncome : summaryPeriod === 'twoMonths' ? totalIncome + prevIncome : yearIncome
+            const exp = summaryPeriod === 'month' ? totalExpense : summaryPeriod === 'twoMonths' ? totalExpense + prevExpense : yearExpense
             const bal = inc - exp
             return (
               <>
                 <p className="text-xs mb-2" style={{ color: 'var(--text3)' }}>
-                  {summaryPeriod === 'month' ? `${month.replace('-', '年')}月の収入・支出` : `${month.slice(0, 4)}年1月〜${Number(month.slice(5))}月の収入・支出（累計）`}
+                  {summaryPeriod === 'month' ? `${month.replace('-', '年')}月の収入・支出` : summaryPeriod === 'twoMonths' ? `${periodLabel(month, 2)}の収入・支出（対象月と前月の合計）` : `${month.slice(0, 4)}年1月〜${Number(month.slice(5))}月の収入・支出（累計）`}
                 </p>
                 <div className="flex justify-between items-center mb-1">
                   <span className="text-xs" style={{ color: 'var(--text3)' }}>収入</span>
