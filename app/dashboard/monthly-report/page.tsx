@@ -6,7 +6,7 @@ import { supabase } from '@/lib/supabase'
 import { useHousehold } from '@/lib/household'
 import { ASSET_GROUPS, assetGroupIndex } from '@/lib/assetGroups'
 import { Page, Header } from '@/components/ui'
-import { monthEndStr } from '@/lib/date'
+import { monthEndStr, periodLabel, periodMonths } from '@/lib/date'
 import { fetchAllRows } from '@/lib/fetchAll'
 import { Printer } from 'lucide-react'
 
@@ -43,6 +43,8 @@ export default function MonthlyReportPage() {
   const router = useRouter()
   const { householdId } = useHousehold()
   const [month, setMonth] = useState(() => { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}` })
+  // 収支の対象期間。年金が2か月に1回の世帯でも見やすいよう1か月／2か月を切り替える
+  const [span, setSpan] = useState<1 | 2>(1)
   const [accounts, setAccounts] = useState<Account[]>([])
   const [entries, setEntries] = useState<Entry[]>([])
   const [kindByAccount, setKindByAccount] = useState<Map<string, string>>(new Map())
@@ -86,8 +88,13 @@ export default function MonthlyReportPage() {
       })
       return { month: m, income, expense, balance: income - expense }
     })
-    const current = trend[trend.length - 1] ?? { income: 0, expense: 0, balance: 0 }
-    const prevMonth = shiftMonth(month, -1)
+    // 対象期間（1か月＝選択月、2か月＝選択月と前月）の合計。残高は月末時点のまま足さない
+    const targetMonths = periodMonths(month, span)
+    const targetSet = new Set(targetMonths)
+    const prevSet = new Set(periodMonths(shiftMonth(month, -span), span))
+    const current = trend
+      .filter(t => targetSet.has(t.month))
+      .reduce((acc, t) => ({ income: acc.income + t.income, expense: acc.expense + t.expense, balance: acc.balance + t.balance }), { income: 0, expense: 0, balance: 0 })
 
     const catMap = new Map<string, { name: string; total: number; prev: number }>()
     const large: { date: string; description: string; account: string; amount: number; memo: string }[] = []
@@ -96,7 +103,7 @@ export default function MonthlyReportPage() {
       const date = e.transactions?.date ?? ''
       if (acc?.type !== 'expense') return
       const amount = e.debit_amount ?? 0
-      if (date.startsWith(month) && amount !== 0) {
+      if (targetSet.has(date.slice(0, 7)) && amount !== 0) {
         const row = catMap.get(acc.name) ?? { name: acc.name, total: 0, prev: 0 }
         row.total += amount
         catMap.set(acc.name, row)
@@ -110,7 +117,7 @@ export default function MonthlyReportPage() {
           })
         }
       }
-      if (date.startsWith(prevMonth) && amount !== 0) {
+      if (prevSet.has(date.slice(0, 7)) && amount !== 0) {
         const row = catMap.get(acc.name) ?? { name: acc.name, total: 0, prev: 0 }
         row.prev += amount
         catMap.set(acc.name, row)
@@ -142,7 +149,7 @@ export default function MonthlyReportPage() {
     const liabilityTotal = balances.filter(a => a.type === 'liability').reduce((s, a) => s + a.balance, 0)
 
     return { trend, current, categories, large, groupedAssets, liabilities, assetTotal, liabilityTotal, netAssets: assetTotal - liabilityTotal }
-  }, [accounts, entries, month, kindByAccount])
+  }, [accounts, entries, month, span, kindByAccount])
 
   const maxTrend = Math.max(1, ...report.trend.flatMap(t => [t.income, t.expense]))
   const maxCategory = Math.max(1, ...report.categories.map(c => c.total))
@@ -178,19 +185,29 @@ export default function MonthlyReportPage() {
       />
       <main className="px-4 py-4 max-w-3xl mx-auto flex flex-col gap-4">
         <div className="no-print flex items-center gap-2">
-          <button onClick={() => setMonth(shiftMonth(month, -1))} className="border rounded-lg px-3 py-2 text-sm" style={cardStyle}>← 前月</button>
+          <button onClick={() => setMonth(shiftMonth(month, -span))} className="border rounded-lg px-3 py-2 text-sm shrink-0" style={cardStyle}>← {span === 2 ? '前期間' : '前月'}</button>
           <input type="month" value={month} onChange={e => e.target.value && setMonth(e.target.value)}
             className="border rounded-lg px-3 py-2 text-sm flex-1 min-w-0" style={cardStyle} />
-          <button onClick={() => setMonth(shiftMonth(month, 1))} className="border rounded-lg px-3 py-2 text-sm" style={cardStyle}>翌月 →</button>
+          <button onClick={() => setMonth(shiftMonth(month, span))} className="border rounded-lg px-3 py-2 text-sm shrink-0" style={cardStyle}>{span === 2 ? '次期間' : '翌月'} →</button>
         </div>
-        <p className="print-only print-period">{title}分（月末時点の資産・負債を含む）</p>
+        <div className="no-print flex rounded-xl overflow-hidden border" style={{ borderColor: 'var(--border)' }}>
+          {([1, 2] as const).map(sp => (
+            <button key={sp} onClick={() => setSpan(sp)} aria-pressed={span === sp}
+              className="flex-1 py-2 text-sm font-medium transition-colors"
+              style={{ backgroundColor: span === sp ? 'var(--accent)' : 'var(--bg2)', color: span === sp ? '#fff' : 'var(--text3)' }}>
+              {sp}か月
+            </button>
+          ))}
+        </div>
+        <p className="text-xs px-1" style={{ color: 'var(--text3)' }}>対象期間：{periodLabel(month, span)}{span === 2 ? '（選択月と前月の合計）' : ''}／資産・負債は{title}末時点</p>
+        <p className="print-only print-period">{periodLabel(month, span)}分（{title}末時点の資産・負債を含む）</p>
 
         {loading ? (
           <p className="text-sm text-center py-10" style={{ color: 'var(--text2)' }} role="status">読み込み中…</p>
         ) : (
           <>
             <section className="rounded-2xl border p-4" style={cardStyle}>
-              <h2 className={sectionTitle}>{title}の収支</h2>
+              <h2 className={sectionTitle}>{periodLabel(month, span)}の収支</h2>
               <div className="grid grid-cols-3 gap-2 text-center">
                 {[
                   { label: '収入', value: yen(report.current.income), bg: '#eef5f0', border: '#b9d2c0', color: '#3f6b4f' },
@@ -250,9 +267,9 @@ export default function MonthlyReportPage() {
             </section>
 
             <section className="rounded-2xl border p-4" style={cardStyle}>
-              <h2 className={sectionTitle}>{title}の科目別支出</h2>
+              <h2 className={sectionTitle}>{periodLabel(month, span)}の科目別支出</h2>
               {report.categories.length === 0 ? (
-                <p className="text-sm" style={{ color: 'var(--text3)' }}>この月の支出はありません。</p>
+                <p className="text-sm" style={{ color: 'var(--text3)' }}>この期間の支出はありません。</p>
               ) : (
                 <>
                 {donutTotal > 0 && (
@@ -307,7 +324,7 @@ export default function MonthlyReportPage() {
                 <p className="text-xs mt-3" style={{ color: 'var(--text3)' }}>円グラフはプラスの科目だけを表示しています。値引き・返金でマイナスになった科目は下の表にだけ出ます。</p>
               )}
               <table className="w-full text-sm mt-4">
-                <thead><tr><th className="text-left py-1">科目</th><th className="text-right py-1">金額</th><th className="text-right py-1">支出合計に占める割合</th><th className="text-right py-1">前月との差額</th></tr></thead>
+                <thead><tr><th className="text-left py-1">科目</th><th className="text-right py-1">金額</th><th className="text-right py-1">支出合計に占める割合</th><th className="text-right py-1">{span === 2 ? '前の2か月との差額' : '前月との差額'}</th></tr></thead>
                 <tbody>
                   {report.categories.map(c => (
                     <tr key={c.name} className="border-t" style={{ borderColor: 'var(--border)' }}>
@@ -322,7 +339,7 @@ export default function MonthlyReportPage() {
             </section>
 
             <section className="rounded-2xl border p-4" style={cardStyle}>
-              <h2 className={sectionTitle}>{title}の大きな支出（明細1行が20,000円以上）</h2>
+              <h2 className={sectionTitle}>{periodLabel(month, span)}の大きな支出（明細1行が20,000円以上）</h2>
               <p className="text-xs mb-2" style={{ color: 'var(--text3)' }}>支出科目の明細1行ごとの金額で判定しています（レシート1枚の合計ではありません）。</p>
               {report.large.length === 0 ? (
                 <p className="text-sm" style={{ color: 'var(--text3)' }}>明細1行が20,000円以上の支出はありません。</p>

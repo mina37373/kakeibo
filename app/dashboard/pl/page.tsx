@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase'
 import { useHousehold } from '@/lib/household'
 import { Page, Header } from '@/components/ui'
 import { downloadCSV } from '@/lib/csv'
+import { periodLabel, shiftMonthStr } from '@/lib/date'
 import { Download, Printer } from 'lucide-react'
 
 type CategoryRow = { accountId: string; name: string; amount: number }
@@ -20,6 +21,13 @@ export default function PLPage() {
   const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
   const [startDate, setStartDate] = useState(firstOfMonth)
   const [endDate, setEndDate] = useState(todayStr)
+  // 収支の対象期間。年金が2か月に1回の世帯でも見やすいよう1か月／2か月を切り替える。
+  // 開始日を手で変えたら null（自由な期間）になる
+  const [span, setSpan] = useState<1 | 2 | null>(1)
+  const applySpan = (sp: 1 | 2, end: string = endDate) => {
+    setSpan(sp)
+    setStartDate(`${shiftMonthStr(end.slice(0, 7), -(sp - 1))}-01`)
+  }
   const [incomeRows, setIncomeRows] = useState<CategoryRow[]>([])
   const [expenseRows, setExpenseRows] = useState<CategoryRow[]>([])
   const [costTypeByAccount, setCostTypeByAccount] = useState<Record<string, string>>({})
@@ -250,16 +258,31 @@ export default function PLPage() {
             className="flex-1 py-2 text-sm font-medium transition-colors" style={{ backgroundColor: 'var(--bg2)', color: 'var(--text3)' }}>資産</button>
         </div>
 
+        <div className="no-print flex rounded-xl overflow-hidden border" style={{ borderColor: 'var(--border)' }}>
+          {([1, 2] as const).map(sp => (
+            <button key={sp} onClick={() => applySpan(sp)} aria-pressed={span === sp}
+              className="flex-1 py-2 text-sm font-medium transition-colors"
+              style={{ backgroundColor: span === sp ? 'var(--accent)' : 'var(--bg2)', color: span === sp ? '#fff' : 'var(--text3)' }}>
+              {sp}か月
+            </button>
+          ))}
+        </div>
+        {span && (
+          <p className="no-print text-xs px-1 -mt-2" style={{ color: 'var(--text3)' }}>
+            {periodLabel(endDate.slice(0, 7), span)}の収支{span === 2 ? '（終了日の月と前月の合計）' : ''}
+          </p>
+        )}
+
         <div className="no-print rounded-2xl border p-3 sm:p-4 flex gap-2 sm:gap-3" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
           <div className="flex-1 min-w-0">
             <label className="block text-xs mb-1" style={{ color: 'var(--text3)' }}>開始日</label>
-            <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)}
+            <input type="date" value={startDate} onChange={e => { setSpan(null); setStartDate(e.target.value) }}
               className="w-full min-w-0 rounded-xl border px-2 py-2 text-sm outline-none"
               style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: 'var(--text)' }} />
           </div>
           <div className="flex-1 min-w-0">
             <label className="block text-xs mb-1" style={{ color: 'var(--text3)' }}>終了日</label>
-            <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)}
+            <input type="date" value={endDate} onChange={e => { setEndDate(e.target.value); if (span && e.target.value) applySpan(span, e.target.value) }}
               className="w-full min-w-0 rounded-xl border px-2 py-2 text-sm outline-none"
               style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: 'var(--text)' }} />
           </div>
