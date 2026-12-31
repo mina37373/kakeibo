@@ -50,6 +50,8 @@ export default function DashboardPage() {
   const [recurringAlerts, setRecurringAlerts] = useState<RecurringAlert[]>([])
   const [creditAlerts, setCreditAlerts] = useState<CreditAlert[]>([])
   const [expenseBreakdown, setExpenseBreakdown] = useState<ExpenseSlice[]>([])
+  // お金の動きの対象期間。年金が2か月に1回の世帯でも見やすいよう1か月／2か月を切り替える
+  const [span, setSpan] = useState<1 | 2>(1)
   const { themeId } = useTheme()
   const { householdId } = useHousehold()
   const [accentColor, setAccentColor] = useState('#3b82f6')
@@ -80,15 +82,28 @@ export default function DashboardPage() {
       document.removeEventListener('visibilitychange', onVisible)
       window.removeEventListener(DATA_CHANGED_EVENT, refresh)
     }
-  }, [])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [span, householdId])
+
+  // 1か月／2か月を切り替えたら収支カードだけ取り直す
+  useEffect(() => { fetchMonthTotal(); fetchExpenseBreakdown() // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [span])
+
+  // 対象期間の開始日・終了日（1か月＝今月、2か月＝今月と前月）
+  const periodRange = () => {
+    const now = new Date()
+    const month = toDateStr(now).slice(0, 7)
+    const start = span === 2 ? toDateStr(new Date(now.getFullYear(), now.getMonth() - 1, 1)) : `${month}-01`
+    return { start, end: monthEndStr(month) }
+  }
 
   const fetchExpenseBreakdown = async () => {
-    const month = toDateStr(new Date()).slice(0, 7)
+    const { start, end } = periodRange()
     const { data } = await supabase
       .from('journal_entries')
       .select('debit_amount, accounts(name, type), transactions!inner(date)')
-      .gte('transactions.date', `${month}-01`)
-      .lte('transactions.date', monthEndStr(month))
+      .gte('transactions.date', start)
+      .lte('transactions.date', end)
     if (data) {
       const map: Record<string, number> = {}
       for (const e of data as any[]) {
@@ -179,12 +194,12 @@ export default function DashboardPage() {
   }
 
   const fetchMonthTotal = async () => {
-    const month = toDateStr(new Date()).slice(0, 7)
+    const { start, end } = periodRange()
     const { data } = await supabase
       .from('journal_entries')
       .select('debit_amount, credit_amount, accounts(type), transactions!inner(date)')
-      .gte('transactions.date', `${month}-01`)
-      .lte('transactions.date', monthEndStr(month))
+      .gte('transactions.date', start)
+      .lte('transactions.date', end)
     if (data) {
       const exp = data.filter((e: any) => e.accounts?.type === 'expense' && e.debit_amount !== 0).reduce((s: number, e: any) => s + e.debit_amount, 0)
       const inc = data.filter((e: any) => e.accounts?.type === 'income' && e.credit_amount > 0).reduce((s: number, e: any) => s + e.credit_amount, 0)
@@ -199,7 +214,10 @@ export default function DashboardPage() {
 
   const balance = monthIncome - monthTotal
   const now = new Date()
-  const monthLabel = `${now.getFullYear()}年${now.getMonth() + 1}月`
+  const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1)
+  const monthLabel = span === 2
+    ? `${prev.getFullYear()}年${prev.getMonth() + 1}月〜${prev.getFullYear() === now.getFullYear() ? '' : `${now.getFullYear()}年`}${now.getMonth() + 1}月（2か月）`
+    : `${now.getFullYear()}年${now.getMonth() + 1}月`
 
   return (
     <Page>
@@ -285,9 +303,20 @@ export default function DashboardPage() {
 
         {/* 収支カード */}
         <div className="w-full rounded-2xl border p-4" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
-          <div className="flex items-center justify-between mb-3">
-            <p className="text-sm font-bold" style={{ color: 'var(--text)' }}>{monthLabel}の収支</p>
-            <button onClick={() => router.push('/dashboard/analytics')} className="text-sm px-1" style={{ color: 'var(--text3)' }}>›</button>
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <p className="text-sm font-bold min-w-0" style={{ color: 'var(--text)' }}>{monthLabel}の収支</p>
+            <div className="flex shrink-0 rounded-lg border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
+              {([1, 2] as const).map(n => (
+                <button key={n} onClick={() => setSpan(n)} aria-pressed={span === n}
+                  className="px-3 py-1.5 text-xs font-semibold"
+                  style={span === n
+                    ? { backgroundColor: 'var(--accent)', color: '#fff' }
+                    : { backgroundColor: 'var(--bg2)', color: 'var(--text3)' }}>
+                  {n}か月
+                </button>
+              ))}
+            </div>
+            <button onClick={() => router.push('/dashboard/analytics')} className="text-sm px-1 shrink-0" style={{ color: 'var(--text3)' }}>›</button>
           </div>
           <div className="flex items-center gap-4">
             <div className="flex-1 min-w-0 flex flex-col gap-2">
