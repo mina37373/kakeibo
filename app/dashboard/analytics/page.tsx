@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, Suspense } from 'react'
+import { useEffect, useRef, useState, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { useHousehold } from '@/lib/household'
@@ -88,6 +88,18 @@ function AnalyticsContent() {
   const [detailOpenName, setDetailOpenName] = useState<string | null>(searchParams.get('detail'))
   const [detailItems, setDetailItems] = useState<Record<string, { txnId: string; date: string; description: string; amount: number }[]>>({})
   const [detailLoadingName, setDetailLoadingName] = useState<string | null>(null)
+  // 明細画面から戻ってきたときに開いていた科目まで戻れるよう、対象月・タブ・
+  // 開いている科目をURLに残す。replaceなので履歴は増えず、戻るを繰り返しても
+  // 明細へ戻る行ったり来たりにはならない。
+  const restoredDetailRef = useRef<string | null>(searchParams.get('detail'))
+  const syncAnalyticsUrl = (next: { month?: string; tab?: string; detail?: string | null }) => {
+    const params = new URLSearchParams()
+    params.set('month', next.month ?? month)
+    params.set('tab', next.tab ?? tab)
+    const detail = next.detail !== undefined ? next.detail : detailOpenName
+    if (detail) params.set('detail', detail)
+    router.replace(`/dashboard/analytics?${params.toString()}`, { scroll: false })
+  }
 
   const isBalanceTab = tab === 'asset' || tab === 'liability'
   const pickerAccounts = tab === 'asset' ? assetAccounts : tab === 'liability' ? liabilityAccounts : tab === 'income' ? incomeAccounts : expenseAccounts
@@ -576,8 +588,13 @@ function AnalyticsContent() {
 
   // 科目名タップで、その場に今月の明細（取引一覧）を開閉する
   const toggleCategoryDetail = (cat: CategoryTotal, accountId: string) => {
-    if (detailOpenName === cat.name) { setDetailOpenName(null); return }
+    if (detailOpenName === cat.name) {
+      setDetailOpenName(null)
+      syncAnalyticsUrl({ detail: null })
+      return
+    }
     setDetailOpenName(cat.name)
+    syncAnalyticsUrl({ detail: cat.name })
     fetchCategoryDetail(cat.name, accountId)
   }
 
@@ -589,6 +606,16 @@ function AnalyticsContent() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detailOpenName, tab, month, expenseAccounts, incomeAccounts, assetAccounts, liabilityAccounts])
 
+  // 明細画面から戻ってきたときは、開いていた科目のお店一覧が見える位置まで戻す
+  useEffect(() => {
+    const name = restoredDetailRef.current
+    if (!name || detailOpenName !== name) return
+    if (!detailItems[detailKeyFor(name)]) return
+    document.getElementById(`analytics-category-${name}`)?.scrollIntoView({ block: 'start' })
+    restoredDetailRef.current = null
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detailItems, detailOpenName, tab, month])
+
   const renderCategoryRow = (cat: CategoryTotal, denom: number, denomLabel = '合計の') => {
     const diff = cat.total - cat.prevTotal
     const hasBudget = cat.budget > 0
@@ -596,7 +623,7 @@ function AnalyticsContent() {
     const accountId = pickerAccounts.find(a => a.name === cat.name)?.id
     const isOpen = detailOpenName === cat.name
     return (
-      <div key={cat.name}>
+      <div key={cat.name} id={`analytics-category-${cat.name}`} className="scroll-mt-20">
         <div className="flex justify-between text-sm mb-1">
           <button type="button" onClick={() => accountId && toggleCategoryDetail(cat, accountId)}
             disabled={!accountId} className="flex items-center gap-2 min-w-0 active:opacity-70">
@@ -670,7 +697,7 @@ function AnalyticsContent() {
           <div className="flex items-center justify-between mb-3">
             <label className="text-xs font-medium" style={{ color: 'var(--text3)' }}>対象月</label>
             <input
-              type="month" value={month} onChange={e => setMonth(e.target.value)}
+              type="month" value={month} onChange={e => { setMonth(e.target.value); syncAnalyticsUrl({ month: e.target.value }) }}
               className="rounded-xl border px-3 py-2 text-sm outline-none"
               style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: 'var(--text)' }}
             />
@@ -715,7 +742,7 @@ function AnalyticsContent() {
         {/* タブ：種別（支出・収入・資産・負債）と表示（内訳・推移）の2軸 */}
         <div className="grid grid-cols-4 rounded-2xl overflow-hidden border" style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
           {(['expense', 'income', 'asset', 'liability'] as const).map(t => (
-            <button key={t} onClick={() => setTab(t)}
+            <button key={t} onClick={() => { setTab(t); syncAnalyticsUrl({ tab: t }) }}
               className="py-2.5 text-xs font-medium transition-colors"
               style={{ backgroundColor: tab === t ? 'var(--accent)' : 'transparent', color: tab === t ? '#fff' : 'var(--text3)' }}>
               {t === 'expense' ? '支出' : t === 'income' ? '収入' : t === 'asset' ? '資産' : '負債'}
