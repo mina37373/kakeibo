@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase'
 import { Landmark, CreditCard } from 'lucide-react'
 import { DATA_CHANGED_EVENT } from '@/lib/events'
 import { monthEndStr } from '@/lib/date'
+import { useHousehold } from '@/lib/household'
 
 type CalendarEvent = {
   day: number
@@ -42,6 +43,7 @@ const calendarAmountFontSize = (amount: number) => {
 
 export function CalendarWidget({ defaultTab = 'withdrawal' }: { defaultTab?: 'withdrawal' | 'balance' }) {
   const router = useRouter()
+  const { householdId } = useHousehold()
   const [tab, setTab] = useState<'withdrawal' | 'balance'>(defaultTab)
   const [events, setEvents] = useState<CalendarEvent[]>([])
   const [dayEntries, setDayEntries] = useState<Record<string, DayEntry>>({})
@@ -54,7 +56,8 @@ export function CalendarWidget({ defaultTab = 'withdrawal' }: { defaultTab?: 'wi
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (session) { fetchEvents(); fetchDayEntries() }
     })
-  }, [year, month])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [year, month, householdId])
 
   // 他の画面で取引を入力してからこの画面に戻ってきたとき（アプリの切り替えから復帰したときも含む）に
   // 表示が古いままにならないよう、画面に戻るたびに再取得する
@@ -72,9 +75,10 @@ export function CalendarWidget({ defaultTab = 'withdrawal' }: { defaultTab?: 'wi
   }, [year, month])
 
   const fetchEvents = async () => {
+    if (!householdId) return
     const allEvents: CalendarEvent[] = []
 
-    const { data: pms } = await supabase.from('payment_methods').select('id, name, kind, closing_day, payment_day, debit_pm_id, accounts(id)')
+    const { data: pms } = await supabase.from('payment_methods').select('id, name, kind, closing_day, payment_day, debit_pm_id, accounts(id)').eq('household_id', householdId)
     const pmNameMap: Record<string, string> = {}
     const pmKindMap: Record<string, string> = {}
     for (const pm of pms ?? []) { pmNameMap[pm.id] = pm.name; pmKindMap[pm.id] = pm.kind }
@@ -83,7 +87,7 @@ export function CalendarWidget({ defaultTab = 'withdrawal' }: { defaultTab?: 'wi
 
     // 定期支払い（銀行のみ）
     const { data: recs } = await supabase.from('recurring_transactions')
-      .select('id, name, amount, day_of_month, payment_method_id').eq('is_active', true)
+      .select('id, name, amount, day_of_month, payment_method_id').eq('is_active', true).eq('household_id', householdId)
     for (const r of recs ?? []) {
       if (!bankIds.has(r.payment_method_id)) continue
       const debitAccount = pmNameMap[r.payment_method_id]

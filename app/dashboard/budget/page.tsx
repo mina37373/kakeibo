@@ -34,13 +34,15 @@ export default function BudgetPage() {
       if (!session) router.push('/login')
       else fetchData()
     })
-  }, [router, month])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router, month, householdId])
 
   const fetchData = async () => {
-    const { data: accs } = await supabase.from('accounts').select('*').eq('type', 'expense').order('display_order')
+    if (!householdId) return
+    const { data: accs } = await supabase.from('accounts').select('*').eq('type', 'expense').eq('household_id', householdId).order('display_order')
     if (accs) setAccounts(accs)
 
-    const { data: buds } = await supabase.from('budgets').select('*, accounts(name)').eq('year_month', month)
+    const { data: buds } = await supabase.from('budgets').select('*, accounts(name)').eq('year_month', month).eq('household_id', householdId)
 
     const { data: entries } = await supabase
       .from('journal_entries')

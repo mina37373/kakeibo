@@ -11,6 +11,7 @@ import { CreditCardSummaryList } from '@/components/CreditCardSummary'
 import { DATA_CHANGED_EVENT } from '@/lib/events'
 import { monthEndStr } from '@/lib/date'
 import { fetchAllRows } from '@/lib/fetchAll'
+import { useHousehold } from '@/lib/household'
 
 type RecurringAlert = { id: string; name: string; amount: number; day_of_month: number; daysUntil: number; kind: 'recurring' | 'credit'; bankName?: string }
 type CreditAlert = { id: string; name: string; paymentDay: number; daysUntil: number; estimatedAmount: number; bankName?: string }
@@ -50,6 +51,7 @@ export default function DashboardPage() {
   const [creditAlerts, setCreditAlerts] = useState<CreditAlert[]>([])
   const [expenseBreakdown, setExpenseBreakdown] = useState<ExpenseSlice[]>([])
   const { themeId } = useTheme()
+  const { householdId } = useHousehold()
   const [accentColor, setAccentColor] = useState('#3b82f6')
 
   useEffect(() => {
@@ -62,7 +64,8 @@ export default function DashboardPage() {
       if (!session) router.push('/login')
       else { setEmail(session.user.email ?? ''); fetchMonthTotal(); fetchRecurringAlerts(); fetchCreditAlerts(); fetchExpenseBreakdown() }
     })
-  }, [router])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router, householdId])
 
   // 他の画面で取引を入力してからホームに戻ってきたとき（アプリの切り替えから復帰したときも含む）に
   // 収支の数字が古いままにならないよう、画面に戻るたびに再取得する
@@ -105,12 +108,13 @@ export default function DashboardPage() {
     // 単純に31日決め打ちにすると月によって1〜3日ずれてしまう
     const daysInThisMonth = new Date(todayFull.getFullYear(), todayFull.getMonth() + 1, 0).getDate()
     const alertDays = Number(localStorage.getItem('alert_recurring_days') ?? 7)
-    const { data: pms } = await supabase.from('payment_methods').select('id, name, kind')
+    if (!householdId) return
+    const { data: pms } = await supabase.from('payment_methods').select('id, name, kind').eq('household_id', householdId)
     const bankIds = new Set((pms ?? []).filter((p: any) => p.kind === 'bank').map((p: any) => p.id))
     const bankNameMap: Record<string, string> = {}
     for (const p of pms ?? []) bankNameMap[p.id] = p.name
     const { data } = await supabase.from('recurring_transactions')
-      .select('id, name, amount, day_of_month, payment_method_id').eq('is_active', true)
+      .select('id, name, amount, day_of_month, payment_method_id').eq('is_active', true).eq('household_id', householdId)
     if (data) {
       const alerts = data
         .filter((r: any) => bankIds.has(r.payment_method_id))
@@ -131,7 +135,8 @@ export default function DashboardPage() {
     const todayDate = today.getDate()
     const daysInThisMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate()
     const alertDays = Number(localStorage.getItem('alert_credit_days') ?? 7)
-    const { data: pms } = await supabase.from('payment_methods').select('id, name, kind, closing_day, payment_day, debit_pm_id, accounts(id)')
+    if (!householdId) return
+    const { data: pms } = await supabase.from('payment_methods').select('id, name, kind, closing_day, payment_day, debit_pm_id, accounts(id)').eq('household_id', householdId)
     const bankNameMap: Record<string, string> = {}
     for (const p of pms ?? []) bankNameMap[p.id] = p.name
     const cards = (pms ?? []).filter((p: any) => p.kind === 'credit_card' && p.closing_day && p.payment_day)

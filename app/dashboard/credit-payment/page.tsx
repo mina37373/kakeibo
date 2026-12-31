@@ -351,7 +351,8 @@ function CreditPaymentContent() {
       if (!session) router.push('/login')
       else fetchData()
     })
-  }, [router])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router, householdId])
 
   // 記録フォームでカードを選ぶと、金額・引き落とし日・引き落とし口座を自動セットする
   const selectCard = (cardId: string) => {
@@ -389,7 +390,8 @@ function CreditPaymentContent() {
   }, [cards, highlightCardId, autoExpanded, dataReady])
 
   const fetchData = async () => {
-    const { data: pms } = await supabase.from('payment_methods').select('*, accounts(id, name)').order('created_at')
+    if (!householdId) return
+    const { data: pms } = await supabase.from('payment_methods').select('*, accounts(id, name)').eq('household_id', householdId).order('created_at')
     if (!pms) return
 
     const creditCards: CreditCard[] = pms.filter((p: any) => p.kind === 'credit_card').map((p: any) => ({

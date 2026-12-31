@@ -208,6 +208,27 @@ async function resolveHouseholdAndUser(
       // 実際に取引・科目が紐づいている世帯が1つだけならそれ
       const transactions = await fetchAll(supabase, 'transactions')
       householdId = soleHouseholdId(transactions)
+      if (!householdId && transactions) {
+        // 従来の合言葉は最初に使い始めた世帯のもの。家族の世帯が増えて
+        // 取引のある世帯が複数になっても、一番古い取引（繰越残高の
+        // 2000-01-01 は除く）がある世帯に寄せる。これが無いと、
+        // 母さんの世帯で取引が入った時点で美奈さん側APIが500になる。
+        let earliest: { householdId: string; key: string } | null = null
+        let tied = false
+        for (const t of transactions) {
+          const hid = str(t, 'household_id')
+          const date = str(t, 'date')
+          if (!hid || !date || date <= '2000-01-01') continue
+          const key = `${date} ${str(t, 'created_at') ?? ''}`
+          if (!earliest || key < earliest.key) {
+            earliest = { householdId: hid, key }
+            tied = false
+          } else if (key === earliest.key && hid !== earliest.householdId) {
+            tied = true
+          }
+        }
+        if (earliest && !tied) householdId = earliest.householdId
+      }
       if (!householdId) {
         const accounts = await fetchAll(supabase, 'accounts')
         householdId = soleHouseholdId(accounts)
@@ -238,15 +259,24 @@ async function resolveHouseholdAndUser(
     userId = str(household, 'created_by')
   }
   if (!userId) {
-    // 既存取引の created_by が1人だけならその人
+    // その世帯の取引の created_by が1人だけならその人。
+    // 複数いる場合は一番古い取引の作成者（世帯を作った本人）に寄せる。
     const transactions = await fetchAll(supabase, 'transactions')
     if (transactions) {
-      const creators = new Set<string>()
-      for (const t of transactions) {
-        const id = str(t, 'created_by')
-        if (id) creators.add(id)
+      const mine = transactions.filter(
+        (t) => str(t, 'household_id') === householdId && str(t, 'created_by'),
+      )
+      const creators = new Set(mine.map((t) => str(t, 'created_by') as string))
+      if (creators.size === 1) {
+        userId = [...creators][0]
+      } else if (mine.length > 0) {
+        const sorted = [...mine].sort((a, b) => {
+          const ka = `${str(a, 'date') ?? ''} ${str(a, 'created_at') ?? ''}`
+          const kb = `${str(b, 'date') ?? ''} ${str(b, 'created_at') ?? ''}`
+          return ka < kb ? -1 : ka > kb ? 1 : 0
+        })
+        userId = str(sorted[0], 'created_by')
       }
-      if (creators.size === 1) userId = [...creators][0]
     }
   }
   if (!userId) {

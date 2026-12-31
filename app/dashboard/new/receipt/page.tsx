@@ -92,7 +92,8 @@ function ReceiptInputContent() {
         }
       }
     })
-  }, [editId])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editId, householdId])
 
   const loadEditData = async (txnId: string) => {
     const { data } = await supabase
@@ -155,9 +156,10 @@ function ReceiptInputContent() {
   }
 
   const fetchMasters = async () => {
-    const { data: accs } = await supabase.from('accounts').select('*').order('display_order')
+    if (!householdId) return
+    const { data: accs } = await supabase.from('accounts').select('*').eq('household_id', householdId).order('display_order')
     if (accs) setAccounts(accs)
-    const { data: pms } = await supabase.from('payment_methods').select('*').order('created_at')
+    const { data: pms } = await supabase.from('payment_methods').select('*').eq('household_id', householdId).order('created_at')
     if (pms) {
       const kindOrder: Record<string, number> = { cash: 0, bank: 1, debit: 2, credit_card: 3, e_money: 4, other: 5 }
       setPaymentMethods([...pms].sort((a, b) => (kindOrder[a.kind] ?? 9) - (kindOrder[b.kind] ?? 9)))

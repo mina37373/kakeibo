@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import { useHousehold } from '@/lib/household'
 import { Page, Header } from '@/components/ui'
 import { downloadCSV } from '@/lib/csv'
 import { Download, Printer } from 'lucide-react'
@@ -13,6 +14,7 @@ type DetailEntry = { txnId: string; date: string; description: string; total: nu
 
 export default function PLPage() {
   const router = useRouter()
+  const { householdId } = useHousehold()
   const today = new Date()
   const firstOfMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-01`
   const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
@@ -34,9 +36,11 @@ export default function PLPage() {
       if (!session) router.push('/login')
       else fetchPL()
     })
-  }, [router, startDate, endDate])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router, startDate, endDate, householdId])
 
   const fetchPL = async () => {
+    if (!householdId) return
     setLoading(true)
     setOpenId(null)
 
@@ -45,6 +49,7 @@ export default function PLPage() {
       .from('accounts')
       .select('id, cost_type')
       .eq('type', 'expense')
+      .eq('household_id', householdId)
     const map: Record<string, string> = {}
     ;(expAccs ?? []).forEach((a: any) => { map[a.id] = a.cost_type ?? '生活費' })
     setCostTypeByAccount(map)
@@ -53,6 +58,7 @@ export default function PLPage() {
       .from('accounts')
       .select('id, income_type')
       .eq('type', 'income')
+      .eq('household_id', householdId)
     const incMap2: Record<string, string> = {}
     ;(incAccs ?? []).forEach((a: any) => { incMap2[a.id] = a.income_type ?? '定期収入' })
     setIncomeTypeByAccount(incMap2)
