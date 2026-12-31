@@ -17,7 +17,7 @@ import {
 import { CSS } from '@dnd-kit/utilities'
 import {
   Banknote, Smartphone, Landmark, Package, CreditCard, FileText, Pin, PinOff,
-  ListPlus, History, RefreshCw, Bell, Wallet, TrendingUp, Palette,
+  ListPlus, History, RefreshCw, Bell, Wallet, TrendingUp, Palette, ChevronUp, ChevronDown,
 } from 'lucide-react'
 
 type CostType = '固定費' | '生活費' | '特別費'
@@ -37,8 +37,9 @@ function SortableItem({ id, children }: { id: string; children: (handle: React.R
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id })
   const style = { transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.5 : 1, zIndex: isDragging ? 10 : undefined }
   const handle = (
-    <span {...attributes} {...listeners} className="cursor-grab active:cursor-grabbing px-2 py-2 -my-1 touch-none select-none shrink-0"
-      style={{ color: 'var(--text3)', fontSize: 16, lineHeight: 1 }}>≡</span>
+    <button type="button" {...attributes} {...listeners} aria-label="ドラッグして並び替え" title="ドラッグして並び替え"
+      className="cursor-grab active:cursor-grabbing touch-none select-none shrink-0 flex items-center justify-center rounded-lg"
+      style={{ color: 'var(--text3)', fontSize: 20, lineHeight: 1, width: 44, height: 44, minWidth: 44, minHeight: 44, margin: '-6px 0 -6px -8px' }}>≡</button>
   )
   return <div ref={setNodeRef} style={style}>{children(handle)}</div>
 }
@@ -345,13 +346,7 @@ export default function SettingsPage() {
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
   )
 
-  const handleAccountDragEnd = async (event: DragEndEvent, type: string) => {
-    const { active, over } = event
-    if (!over || active.id === over.id) return
-    const list = accounts.filter(a => a.type === type)
-    const oldIdx = list.findIndex(a => a.id === active.id)
-    const newIdx = list.findIndex(a => a.id === over.id)
-    const reordered = arrayMove(list, oldIdx, newIdx)
+  const saveAccountOrder = async (type: string, reordered: Account[]) => {
     // 区分ごとに帯を分ける（支出と収入で同じ display_order になると
     // 再読み込み時の並びが不定になるため）
     const base = type === 'income' ? 1000 : 0
@@ -361,15 +356,53 @@ export default function SettingsPage() {
       const others = prev.filter(a => a.type !== type)
       return [...others, ...reordered.map((a, i) => ({ ...a, display_order: base + i }))]
     })
-    // DB更新。失敗したら元に戻して知らせる（黙って戻ると「変わらない」に見える）
-    const results = await Promise.all(reordered.map((a, i) =>
-      supabase.from('accounts').update({ display_order: base + i }).eq('id', a.id)
-    ))
+    // DB更新。現在の世帯の科目だけを対象にし、失敗したら元に戻して知らせる
+    // （黙って戻ると「変わらない」に見える）
+    const results = await Promise.all(reordered.map((a, i) => {
+      const q = supabase.from('accounts').update({ display_order: base + i }).eq('id', a.id)
+      return householdId ? q.eq('household_id', householdId) : q
+    }))
     if (results.some(r => r.error)) {
       setAccounts(previous)
       alert('並び順を保存できませんでした。通信状態を確認して、もう一度お試しください。')
     }
   }
+
+  const handleAccountDragEnd = async (event: DragEndEvent, type: string) => {
+    const { active, over } = event
+    if (!over || active.id === over.id) return
+    const list = accounts.filter(a => a.type === type)
+    const oldIdx = list.findIndex(a => a.id === active.id)
+    const newIdx = list.findIndex(a => a.id === over.id)
+    if (oldIdx < 0 || newIdx < 0) return
+    await saveAccountOrder(type, arrayMove(list, oldIdx, newIdx))
+  }
+
+  // ドラッグが難しいスマホ向けの確実な並び替え（↑↓ボタン）
+  const moveAccount = async (acc: Account, type: string, dir: -1 | 1) => {
+    const list = accounts.filter(a => a.type === type)
+    const idx = list.findIndex(a => a.id === acc.id)
+    const target = idx + dir
+    if (idx < 0 || target < 0 || target >= list.length) return
+    await saveAccountOrder(type, arrayMove(list, idx, target))
+  }
+
+  const moveButtons = (acc: Account, type: string, idx: number, total: number) => (
+    <span className="flex items-center gap-1 shrink-0">
+      <button type="button" onClick={() => moveAccount(acc, type, -1)} disabled={idx === 0}
+        aria-label={`${acc.name}を上へ`} title="上へ"
+        className="flex items-center justify-center rounded-lg border disabled:opacity-30"
+        style={{ width: 40, height: 36, borderColor: 'var(--border)', color: 'var(--text2)', backgroundColor: 'var(--bg3)' }}>
+        <ChevronUp size={18} />
+      </button>
+      <button type="button" onClick={() => moveAccount(acc, type, 1)} disabled={idx === total - 1}
+        aria-label={`${acc.name}を下へ`} title="下へ"
+        className="flex items-center justify-center rounded-lg border disabled:opacity-30"
+        style={{ width: 40, height: 36, borderColor: 'var(--border)', color: 'var(--text2)', backgroundColor: 'var(--bg3)' }}>
+        <ChevronDown size={18} />
+      </button>
+    </span>
+  )
 
   const handlePmDragEnd = (event: DragEndEvent, kind: string) => {
     const { active, over } = event
@@ -546,14 +579,15 @@ export default function SettingsPage() {
 
             {/* 支出科目 */}
             <div>
-              <p className="text-xs font-semibold mb-2 px-1" style={{ color: '#ef4444' }}>支出科目</p>
+              <p className="text-xs font-semibold mb-1 px-1" style={{ color: '#ef4444' }}>支出科目</p>
+              <p className="text-xs mb-2 px-1" style={{ color: 'var(--text3)' }}>≡をドラッグ、または↑↓ボタンで並び替えできます</p>
               {expenseAccounts.length === 0 ? (
                 <p className="text-sm text-center py-4" style={{ color: 'var(--text3)' }}>まだありません</p>
               ) : (
                 <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={e => handleAccountDragEnd(e, 'expense')}>
                   <SortableContext items={expenseAccounts.map(a => a.id)} strategy={rectSortingStrategy}>
                     <div className="flex flex-col gap-1.5 md:grid md:grid-cols-2 md:items-start">
-                      {expenseAccounts.map(acc => (
+                      {expenseAccounts.map((acc, accIdx) => (
                         <SortableItem key={acc.id} id={acc.id}>
                           {handle => (
                             <div className="rounded-xl border px-3 py-2.5 flex flex-col gap-1.5"
@@ -583,7 +617,8 @@ export default function SettingsPage() {
                               </button>
                               <button onClick={() => deleteAccount(acc.id)} className="text-xs opacity-40 hover:opacity-100" style={{ color: 'var(--text3)' }}>削除</button>
                             </div>
-                            <div className="flex items-center gap-1.5 pl-6">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              {moveButtons(acc, 'expense', accIdx, expenseAccounts.length)}
                               <button onClick={() => {
                                 const order: CostType[] = ['固定費', '生活費', '特別費']
                                 const cur = acc.cost_type ?? '生活費'
@@ -623,7 +658,7 @@ export default function SettingsPage() {
                 <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={e => handleAccountDragEnd(e, 'income')}>
                   <SortableContext items={incomeAccounts.map(a => a.id)} strategy={rectSortingStrategy}>
                     <div className="flex flex-col gap-1.5 md:grid md:grid-cols-2 md:items-start">
-                      {incomeAccounts.map(acc => (
+                      {incomeAccounts.map((acc, accIdx) => (
                         <SortableItem key={acc.id} id={acc.id}>
                           {handle => (
                             <div className="rounded-xl border px-3 py-2.5 flex flex-col gap-1.5"
@@ -653,7 +688,8 @@ export default function SettingsPage() {
                               </button>
                               <button onClick={() => deleteAccount(acc.id)} className="text-xs opacity-40 hover:opacity-100" style={{ color: 'var(--text3)' }}>削除</button>
                             </div>
-                            <div className="flex items-center gap-1.5 pl-6">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              {moveButtons(acc, 'income', accIdx, incomeAccounts.length)}
                               <button onClick={() => {
                                 const order: IncomeType[] = ['定期収入', '臨時収入']
                                 const cur = acc.income_type ?? '定期収入'
