@@ -56,14 +56,16 @@ export default function InvestmentsPage() {
       if (!session) router.push('/login')
       else init()
     })
-  }, [router])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router, householdId])
 
   const init = async () => {
+    if (!householdId) return
     const ids: string[] = JSON.parse(localStorage.getItem('invest_account_ids') ?? '[]')
     const divIds: string[] = JSON.parse(localStorage.getItem('invest_dividend_ids') ?? '[]')
     setInvestAccountIds(ids)
     setDividendAccountIds(divIds)
-    const { data: accs } = await supabase.from('accounts').select('id, name, type').order('display_order')
+    const { data: accs } = await supabase.from('accounts').select('id, name, type').eq('household_id', householdId).order('display_order')
     if (accs) setAllAccounts(accs)
     await fetchBalances(ids)
     await fetchHistory(ids, divIds)

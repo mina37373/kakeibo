@@ -3,18 +3,21 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import { useHousehold } from '@/lib/household'
+import { ASSET_GROUPS, assetGroupIndex, normalizeAssetName } from '@/lib/assetGroups'
 import { Page, Header } from '@/components/ui'
 import { fetchAllRows } from '@/lib/fetchAll'
 import { downloadCSV } from '@/lib/csv'
 import { Download, Printer } from 'lucide-react'
 
-type AccountBalance = { id: string; name: string; type: string; balance: number }
+type AccountBalance = { id: string; name: string; type: string; balance: number; kind?: string | null }
 type DetailLine = { memo: string; amount: number; sign: '+' | '-' }
 type TxnDetail = { txnId: string; total: number; sign: '+' | '-'; lines: DetailLine[] }
 type DetailGroup = { key: string; date: string; description: string; total: number; sign: '+' | '-'; txns: TxnDetail[] }
 
 export default function BalanceSheetPage() {
   const router = useRouter()
+  const { householdId } = useHousehold()
   const [accounts, setAccounts] = useState<AccountBalance[]>([])
   const [loading, setLoading] = useState(true)
   const today = new Date()
@@ -34,11 +37,15 @@ export default function BalanceSheetPage() {
       if (!session) router.push('/login')
       else fetchData()
     })
-  }, [router, asOfDate])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router, asOfDate, householdId])
 
   const fetchData = async () => {
+    if (!householdId) return
     setLoading(true)
-    const { data: accs } = await supabase.from('accounts').select('id, name, type').order('display_order')
+    const { data: accs } = await supabase.from('accounts').select('id, name, type').eq('household_id', householdId).order('display_order')
+    const { data: pms } = await supabase.from('payment_methods').select('account_id, kind').eq('household_id', householdId)
+    const kindByAccount = new Map((pms ?? []).map((p: any) => [p.account_id, p.kind]))
     const entries = await fetchAllRows(() => supabase
       .from('journal_entries')
       .select('account_id, debit_amount, credit_amount, transactions!inner(date)')
@@ -59,7 +66,7 @@ export default function BalanceSheetPage() {
           const d = debitMap[a.id] ?? 0
           const c = creditMap[a.id] ?? 0
           const balance = a.type === 'asset' ? d - c : c - d
-          return { id: a.id, name: a.name, type: a.type, balance }
+          return { id: a.id, name: a.name, type: a.type, balance, kind: kindByAccount.get(a.id) ?? null }
         }))
     }
     setLoading(false)
@@ -174,21 +181,10 @@ export default function BalanceSheetPage() {
   const totalLiabilities = liabilities.reduce((s, a) => s + a.balance, 0)
   const netWorth = totalAssets - totalLiabilities
 
-  // 資産は見やすい順にグループ分けする（現金・預金 → 電子マネー・商品券 → 有価証券 → その他）
-  const normalizeName = (name: string) => name.replace(/[\s　]/g, '').toLowerCase()
-  const assetGroups: { label: string; names: string[]; keywords: string[] }[] = [
-    { label: '現金・預金', names: ['美奈現金', '凌也現金', '住友銀行', 'イオン銀行', '淡路信用金庫', '山口銀行'], keywords: ['現金', '銀行', '信用金庫', '預金'] },
-    { label: '電子マネー・商品券', names: ['美奈PayPay', '凌也PayPay', 'WAON', 'すもとペイ'], keywords: ['paypay', 'waon', 'ペイ', '商品券', 'ギフト券', '電子マネー', 'suica', 'icoca'] },
-    { label: '有価証券', names: ['sbi証券積立', 'sbi証券個別株', 'nisa枠投資信託'], keywords: ['証券', '投資信託', 'nisa', '株式', '積立'] },
-    { label: 'その他', names: [], keywords: [] },
-  ]
-  const groupIndexOf = (a: AccountBalance) => {
-    const n = normalizeName(a.name)
-    const exact = assetGroups.findIndex(g => g.names.some(name => normalizeName(name) === n))
-    if (exact >= 0) return exact
-    const byKeyword = assetGroups.findIndex(g => g.keywords.some(k => n.includes(k.toLowerCase())))
-    return byKeyword >= 0 ? byKeyword : assetGroups.length - 1
-  }
+  // 資産は見やすい順にグループ分けする。分類は支払方法のkind優先（lib/assetGroups）
+  const assetGroups = ASSET_GROUPS
+  const normalizeName = normalizeAssetName
+  const groupIndexOf = (a: AccountBalance) => assetGroupIndex(a.name, a.kind)
   const orderInGroup = (a: AccountBalance) => {
     const g = assetGroups[groupIndexOf(a)]
     const idx = g.names.findIndex(name => normalizeName(name) === normalizeName(a.name))

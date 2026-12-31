@@ -102,14 +102,19 @@ export default function SettingsPage() {
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (!session) router.push('/login')
-      else fetchData()
+      else if (householdId) fetchData()
     })
-  }, [router])
+    // householdId が決まってから取得する。複数世帯に属していると
+    // RLSで見える全世帯の科目が混ざり、同名の現金などが重複して見えるため、
+    // 合言葉APIと同じ「一番古い世帯」だけに絞る。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router, householdId])
 
   const fetchData = async () => {
-    const { data: accs } = await supabase.from('accounts').select('*').order('display_order').order('created_at')
+    if (!householdId) return
+    const { data: accs } = await supabase.from('accounts').select('*').eq('household_id', householdId).order('display_order').order('created_at')
     if (accs) setAccounts(accs)
-    const { data: pms } = await supabase.from('payment_methods').select('*').order('created_at')
+    const { data: pms } = await supabase.from('payment_methods').select('*').eq('household_id', householdId).order('created_at')
     if (pms) {
       // Restore saved order from localStorage
       const savedOrder: string[] = JSON.parse(localStorage.getItem('pm_order') ?? '[]')
@@ -124,7 +129,7 @@ export default function SettingsPage() {
         setPaymentMethods(pms)
       }
     }
-    const { data: recs } = await supabase.from('recurring_transactions').select('id, name, amount, is_active').order('created_at')
+    const { data: recs } = await supabase.from('recurring_transactions').select('id, name, amount, is_active').eq('household_id', householdId).order('created_at')
     if (recs) setRecurrings(recs)
   }
 
@@ -264,10 +269,12 @@ export default function SettingsPage() {
 
   // 既存の繰越仕訳を読み込む
   const fetchOpeningBalances = async () => {
+    if (!householdId) return
     const { data } = await supabase
       .from('journal_entries')
-      .select('account_id, debit_amount, credit_amount, transactions!inner(description)')
+      .select('account_id, debit_amount, credit_amount, transactions!inner(description, household_id)')
       .eq('transactions.description', '繰越残高')
+      .eq('transactions.household_id', householdId)
     if (data) {
       const map: Record<string, string> = {}
       data.forEach((e: any) => {
@@ -278,7 +285,8 @@ export default function SettingsPage() {
     }
   }
 
-  useEffect(() => { if (tab === 'opening') fetchOpeningBalances() }, [tab])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (tab === 'opening') fetchOpeningBalances() }, [tab, householdId])
 
   const saveOpeningBalances = async () => {
     if (!confirm('繰越残高を保存しますか？\n\n今登録されている繰越残高はすべて消えて、この画面の入力内容に置き換わります。空欄・0円の口座は繰越残高なしになります。')) return
@@ -290,11 +298,12 @@ export default function SettingsPage() {
       fetchOpeningBalances()
     }
     const { data: { session } } = await supabase.auth.getSession()
-    if (!session) { setOpeningSaving(false); alert('ログイン状態を確認できませんでした。もう一度お試しください。'); return }
+    if (!session || !householdId) { setOpeningSaving(false); alert('ログイン状態を確認できませんでした。もう一度お試しください。'); return }
 
-    // 既存の繰越仕訳をすべて削除してから再登録
+    // 既存の繰越仕訳をすべて削除してから再登録（現在の世帯の分だけ。
+    // 他世帯の繰越残高まで消さない）
     const { data: oldTxns, error: oldError } = await supabase
-      .from('transactions').select('id').eq('description', '繰越残高')
+      .from('transactions').select('id').eq('description', '繰越残高').eq('household_id', householdId)
     if (oldError) { fail(); return }
     if (oldTxns && oldTxns.length > 0) {
       const ids = oldTxns.map((t: any) => t.id)
@@ -306,7 +315,9 @@ export default function SettingsPage() {
 
     // 金額が入力されている口座のみ登録
     const liabilityIds = new Set(liabilityAccounts.map(a => a.id))
+    const currentAccountIds = new Set([...assetAccounts, ...liabilityAccounts].map(a => a.id))
     for (const [accountId, amtStr] of Object.entries(openingBalances)) {
+      if (!currentAccountIds.has(accountId)) continue
       const amt = Number(amtStr)
       if (!amt || amt <= 0) continue
       const { data: txn, error: txnError } = await supabase.from('transactions')

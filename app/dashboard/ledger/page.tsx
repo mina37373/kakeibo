@@ -3,6 +3,7 @@
 import { useEffect, useState, Fragment } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import { useHousehold } from '@/lib/household'
 import { Page, Header } from '@/components/ui'
 import { downloadCSV } from '@/lib/csv'
 import { monthEndStr } from '@/lib/date'
@@ -44,6 +45,7 @@ const NEGATIVE = '#f87171'
 
 export default function LedgerPage() {
   const router = useRouter()
+  const { householdId } = useHousehold()
   const [accounts, setAccounts] = useState<Account[]>([])
   const [selectedId, setSelectedId] = useState('')
   const [entries, setEntries] = useState<LedgerEntry[]>([])
@@ -65,14 +67,16 @@ export default function LedgerPage() {
       if (!session) router.push('/login')
       else fetchAccounts()
     })
-  }, [router])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router, householdId])
 
   useEffect(() => {
     if (selectedId) fetchLedger()
   }, [selectedId, startDate, endDate])
 
   const fetchAccounts = async () => {
-    const { data } = await supabase.from('accounts').select('id, name, type').order('display_order')
+    if (!householdId) return
+    const { data } = await supabase.from('accounts').select('id, name, type').eq('household_id', householdId).order('display_order')
     if (data) {
       const typeOrder: Record<string, number> = { asset: 0, liability: 1, income: 2, expense: 3 }
       const sorted = [...data].sort((a, b) => (typeOrder[a.type] ?? 9) - (typeOrder[b.type] ?? 9))

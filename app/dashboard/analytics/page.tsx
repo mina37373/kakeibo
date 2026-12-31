@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import { useHousehold } from '@/lib/household'
 import { Page, Header } from '@/components/ui'
 import { useTheme } from '@/lib/theme'
 import { monthEndStr } from '@/lib/date'
@@ -36,6 +37,7 @@ function buildPalette(accent: string, n: number): string[] {
 
 export default function AnalyticsPage() {
   const router = useRouter()
+  const { householdId } = useHousehold()
   const { themeId } = useTheme()
   const [tab, setTab] = useState<'expense' | 'income' | 'asset' | 'liability'>('expense')
   const [viewSection, setViewSection] = useState<'breakdown' | 'trend'>('breakdown')
@@ -89,7 +91,8 @@ export default function AnalyticsPage() {
       if (!session) router.push('/login')
       else fetchAnalytics()
     })
-  }, [router, month, tab])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router, month, tab, householdId])
 
   // 一番上のサマリー枠の「今年」表示用：1月〜対象月までの累計（種別タブとは無関係に常に取得）
   useEffect(() => {
@@ -111,8 +114,9 @@ export default function AnalyticsPage() {
   }, [month])
 
   useEffect(() => {
+    if (!householdId) return
     // 科目ごとの固定費/生活費/特別費、定期収入/臨時収入の区分を取得（設定画面で科目ごとに指定したもの）
-    supabase.from('accounts').select('id, name, type, cost_type, income_type, display_order').order('display_order').then(({ data }) => {
+    supabase.from('accounts').select('id, name, type, cost_type, income_type, display_order').eq('household_id', householdId).order('display_order').then(({ data }) => {
       if (!data) return
       const costMap: Record<string, string> = {}
       const incMap: Record<string, string> = {}
@@ -133,7 +137,7 @@ export default function AnalyticsPage() {
       setAssetAccounts(assetAccs)
       setLiabilityAccounts(liabAccs)
     })
-  }, [])
+  }, [householdId])
 
   const toggleTrendCategory = (id: string) => {
     setTrendCategoryIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])

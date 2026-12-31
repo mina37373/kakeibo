@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase'
 import { DATA_CHANGED_EVENT } from '@/lib/events'
 import { fetchAllRows } from '@/lib/fetchAll'
 import { fetchUnpaidDetails } from '@/lib/creditUnpaid'
+import { useHousehold } from '@/lib/household'
 import { Bell, CreditCard as CreditCardIcon, Landmark } from 'lucide-react'
 
 type CreditCard = { id: string; name: string; account_id: string; closing_day: number | null; payment_day: number | null; debit_pm_id?: string | null }
@@ -270,6 +271,7 @@ function CardCycleInfo({ pending, open, card, pendingCycleBalances, openCycleBal
 // ホーム画面埋め込み・単独ページ両方から使う、クレカ引き落とし状況の一覧（読み取り専用・登録フォームは含まない）
 export function CreditCardSummaryList({ highlightCardId }: { highlightCardId?: string }) {
   const router = useRouter()
+  const { householdId } = useHousehold()
   const [cards, setCards] = useState<CreditCard[]>([])
   const [bankAccounts, setBankAccounts] = useState<BankAccount[]>([])
   const [balances, setBalances] = useState<Record<string, number>>({})
@@ -317,7 +319,8 @@ export function CreditCardSummaryList({ highlightCardId }: { highlightCardId?: s
   }
 
   const fetchData = async () => {
-    const { data: pms } = await supabase.from('payment_methods').select('*, accounts(id, name)').order('created_at')
+    if (!householdId) return
+    const { data: pms } = await supabase.from('payment_methods').select('*, accounts(id, name)').eq('household_id', householdId).order('created_at')
     if (!pms) return
 
     const creditCards: CreditCard[] = pms.filter((p: any) => p.kind === 'credit_card').map((p: any) => ({
@@ -384,7 +387,8 @@ export function CreditCardSummaryList({ highlightCardId }: { highlightCardId?: s
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (session) fetchData()
     })
-  }, [])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [householdId])
 
   // 他の画面でクレカの取引を入力・削除してから戻ってきたときに古い残高のままにならないようにする
   useEffect(() => {

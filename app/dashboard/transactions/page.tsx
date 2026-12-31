@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import { useHousehold } from '@/lib/household'
 import { Page, Header } from '@/components/ui'
 import { downloadCSV } from '@/lib/csv'
 import { Printer, Search, AlertTriangle, Download } from 'lucide-react'
@@ -43,6 +44,7 @@ const plainAccountsLabel = (g: FlatGroup) => {
 
 export default function TransactionsPage() {
   const router = useRouter()
+  const { householdId } = useHousehold()
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [loading, setLoading] = useState(true)
   const today = new Date()
@@ -60,7 +62,8 @@ export default function TransactionsPage() {
       if (!session) router.push('/login')
       else fetchTransactions()
     })
-  }, [router, startDate, endDate])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router, startDate, endDate, householdId])
 
   useEffect(() => {
     if (query.trim() === '') { setSearching(false); return }
@@ -69,10 +72,12 @@ export default function TransactionsPage() {
   }, [query])
 
   const fetchTransactions = async () => {
+    if (!householdId) return
     setLoading(true)
     const { data } = await supabase
       .from('transactions')
       .select(`*, journal_entries(debit_amount, credit_amount, memo, accounts(name, type))`)
+      .eq('household_id', householdId)
       .gte('date', startDate).lte('date', endDate)
       .order('date', { ascending: false }).order('created_at', { ascending: false })
     if (data) setTransactions(data)
@@ -80,11 +85,13 @@ export default function TransactionsPage() {
   }
 
   const search = async (q: string) => {
+    if (!householdId) return
     setSearching(true)
     setLoading(true)
     const { data } = await supabase
       .from('transactions')
       .select(`*, journal_entries(debit_amount, credit_amount, memo, accounts(name, type))`)
+      .eq('household_id', householdId)
       .or(`description.ilike.%${q}%,memo.ilike.%${q}%`)
       .order('date', { ascending: false })
       .limit(100)

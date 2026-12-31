@@ -103,21 +103,24 @@ export default function RecurringPage() {
         }
       }
     })
-  }, [router])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router, householdId])
 
   const fetchData = async () => {
+    if (!householdId) return
     loadOrder()
     const { data: recs } = await supabase
       .from('recurring_transactions')
       .select('*, accounts(name), payment_methods(name)')
+      .eq('household_id', householdId)
       .order('created_at')
     if (recs) setRecurrings(recs)
-    const { data: accs } = await supabase.from('accounts').select('*').order('display_order')
+    const { data: accs } = await supabase.from('accounts').select('*').eq('household_id', householdId).order('display_order')
     if (accs) {
       setExpenseAccounts(accs.filter((a: Account) => a.type === 'expense'))
       setAssetAccounts(accs.filter((a: Account) => a.type === 'asset'))
     }
-    const { data: pms } = await supabase.from('payment_methods').select('*')
+    const { data: pms } = await supabase.from('payment_methods').select('*').eq('household_id', householdId)
     if (pms) setPaymentMethods(pms)
   }
 

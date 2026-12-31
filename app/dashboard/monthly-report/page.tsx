@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import { useHousehold } from '@/lib/household'
+import { ASSET_GROUPS, assetGroupIndex } from '@/lib/assetGroups'
 import { Page, Header } from '@/components/ui'
 import { monthEndStr } from '@/lib/date'
 import { fetchAllRows } from '@/lib/fetchAll'
@@ -35,25 +37,15 @@ const INCOME_COLOR = '#5d8a6a'
 const EXPENSE_COLOR = '#cf8563'
 const printExact = { WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' } as const
 
-const ASSET_GROUPS = [
-  { label: '現金・預金', names: ['美奈現金', '凌也現金', '住友銀行', 'イオン銀行', '淡路信用金庫', '山口銀行'], keywords: ['現金', '銀行', '信用金庫', '預金'] },
-  { label: '電子マネー・商品券', names: ['美奈PayPay', '凌也PayPay', 'WAON', 'すもとペイ'], keywords: ['paypay', 'waon', 'ペイ', '商品券', 'ギフト券', '電子マネー', 'suica', 'icoca'] },
-  { label: '有価証券', names: ['sbi証券　積立', 'sbi証券　個別株', 'nisa 枠投資信託'], keywords: ['証券', '投資信託', 'nisa', '株式', '株'] },
-  { label: 'その他', names: [] as string[], keywords: [] as string[] },
-]
-function groupIndexOf(name: string): number {
-  const exact = ASSET_GROUPS.findIndex(g => g.names.includes(name))
-  if (exact >= 0) return exact
-  const lower = name.toLowerCase()
-  const byKeyword = ASSET_GROUPS.findIndex(g => g.keywords.some(k => lower.includes(k.toLowerCase())))
-  return byKeyword >= 0 ? byKeyword : ASSET_GROUPS.length - 1
-}
+// 資産グループ分けは支払方法のkind優先（lib/assetGroups）
 
 export default function MonthlyReportPage() {
   const router = useRouter()
+  const { householdId } = useHousehold()
   const [month, setMonth] = useState(() => { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}` })
   const [accounts, setAccounts] = useState<Account[]>([])
   const [entries, setEntries] = useState<Entry[]>([])
+  const [kindByAccount, setKindByAccount] = useState<Map<string, string>>(new Map())
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -62,11 +54,14 @@ export default function MonthlyReportPage() {
       else fetchData()
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [router, month])
+  }, [router, month, householdId])
 
   const fetchData = async () => {
+    if (!householdId) return
     setLoading(true)
-    const { data: accs } = await supabase.from('accounts').select('id, name, type').order('display_order')
+    const { data: accs } = await supabase.from('accounts').select('id, name, type').eq('household_id', householdId).order('display_order')
+    const { data: pms } = await supabase.from('payment_methods').select('account_id, kind').eq('household_id', householdId)
+    setKindByAccount(new Map((pms ?? []).map((p: any) => [p.account_id, p.kind])))
     const rows = await fetchAllRows(() => supabase
       .from('journal_entries')
       .select('account_id, debit_amount, credit_amount, memo, transactions!inner(id, date, description, memo)')
@@ -139,7 +134,7 @@ export default function MonthlyReportPage() {
         return { ...a, balance: a.type === 'asset' ? debit - credit : credit - debit }
       })
     const groupedAssets = ASSET_GROUPS.map((g, gi) => {
-      const list = balances.filter(a => a.type === 'asset' && groupIndexOf(a.name) === gi && a.balance !== 0)
+      const list = balances.filter(a => a.type === 'asset' && assetGroupIndex(a.name, kindByAccount.get(a.id)) === gi && a.balance !== 0)
       return { label: g.label, list, subtotal: list.reduce((s, a) => s + a.balance, 0) }
     }).filter(g => g.list.length > 0)
     const liabilities = balances.filter(a => a.type === 'liability' && a.balance !== 0)
@@ -147,7 +142,7 @@ export default function MonthlyReportPage() {
     const liabilityTotal = balances.filter(a => a.type === 'liability').reduce((s, a) => s + a.balance, 0)
 
     return { trend, current, categories, large, groupedAssets, liabilities, assetTotal, liabilityTotal, netAssets: assetTotal - liabilityTotal }
-  }, [accounts, entries, month])
+  }, [accounts, entries, month, kindByAccount])
 
   const maxTrend = Math.max(1, ...report.trend.flatMap(t => [t.income, t.expense]))
   const maxCategory = Math.max(1, ...report.categories.map(c => c.total))

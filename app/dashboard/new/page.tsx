@@ -132,7 +132,8 @@ function NewTransactionForm() {
       const { pms } = await fetchMasters()
       if (editId) await loadEditData(editId, pms)
     })
-  }, [router])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router, householdId])
 
   const fetchSuggestions = async (q: string) => {
     if (!q.trim()) { setSuggestions([]); return }
@@ -151,15 +152,17 @@ function NewTransactionForm() {
   }
 
   const fetchMasters = async () => {
-    const { data: accs } = await supabase.from('accounts').select('*').order('display_order')
+    if (!householdId) return { accs: [], pms: [] as PaymentMethod[] }
+    const { data: accs } = await supabase.from('accounts').select('*').eq('household_id', householdId).order('display_order')
     if (accs) setAccounts(accs)
-    const { data: pms } = await supabase.from('payment_methods').select('*').order('created_at')
+    const { data: pms } = await supabase.from('payment_methods').select('*').eq('household_id', householdId).order('created_at')
     let sortedPms: PaymentMethod[] = []
     if (pms) {
       // 直近の取引から科目・支払方法の使用回数と、前回使った支払方法を調べる
       const { data: recentTxns } = await supabase
         .from('transactions')
         .select('created_at, journal_entries(account_id, debit_amount, credit_amount, accounts(type))')
+        .eq('household_id', householdId)
         .order('created_at', { ascending: false })
         .limit(500)
       const accCounts: Record<string, number> = {}
