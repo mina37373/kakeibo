@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase'
 import { Page, Header } from '@/components/ui'
 import { useHousehold } from '@/lib/household'
 import { notifyDataChanged } from '@/lib/events'
+import { buildBackContextQuery } from '@/lib/navigation'
 import { Pin, ScanText, AlertTriangle, Camera } from 'lucide-react'
 
 type Account = { id: string; name: string; type: string }
@@ -20,9 +21,8 @@ function NewTransactionForm() {
   const searchParams = useSearchParams()
   const editId = searchParams.get('edit')
   // 取引詳細から編集に来たときの「どこから来たか」を保存後も引き継ぎ、前画面に正しく戻れるようにする
-  const fromParam = searchParams.get('from')
-  const cardParam = searchParams.get('card')
-  const fromQuery = fromParam ? `?from=${fromParam}${cardParam ? `&card=${cardParam}` : ''}` : ''
+  const contextQuery = buildBackContextQuery(searchParams)
+  const fromQuery = contextQuery ? `?${contextQuery}` : ''
   const [type, setType] = useState<'expense' | 'income' | 'transfer'>(() => {
     const t = searchParams.get('type')
     return (t === 'income' || t === 'transfer') ? t : 'expense'

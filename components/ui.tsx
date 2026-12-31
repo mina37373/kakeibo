@@ -1,6 +1,7 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
+import { goBackOrReplace } from '@/lib/navigation'
 
 export function Page({ children }: { children: React.ReactNode }) {
   return (
@@ -12,15 +13,14 @@ export function Page({ children }: { children: React.ReactNode }) {
 
 export function Header({ title, backPath, onBack, right }: { title: string; backPath?: string; onBack?: () => void; right?: React.ReactNode }) {
   const router = useRouter()
-  // 「戻る」は基本的に実際に来た画面へ戻る（ブラウザ履歴のback）。backPathは、直接このURLを開いた場合など
-  // アプリ内に戻り先の履歴が無いときだけのフォールバックとして使う
-  // （window.history.state.idx はNext.jsのApp Routerクライアントが履歴の位置を保持している値）
+  // 「戻る」は1つ前の画面へ戻る（履歴を積まないので、続けて戻ればさらに前へ進む）。
+  // backPathは、直接このURLを開いた場合などアプリ内に前の画面が無いときだけの
+  // フォールバックで、その場合もpushではなくreplaceで移動する（戻る→戻るで
+  // 元の画面に戻る行ったり来たりにしないため）。判定は lib/navigation.ts 参照。
   const handleBack = () => {
     if (onBack) { onBack(); return }
     if (!backPath) return
-    const idx = typeof window !== 'undefined' ? (window.history.state as any)?.idx : undefined
-    if (typeof idx === 'number' && idx > 0) router.back()
-    else router.push(backPath)
+    goBackOrReplace(router, backPath)
   }
   return (
     <header

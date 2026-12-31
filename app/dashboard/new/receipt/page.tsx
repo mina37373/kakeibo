@@ -7,6 +7,7 @@ import { Page, Header } from '@/components/ui'
 import { CalculatorSheet } from '@/components/CalculatorSheet'
 import { useHousehold } from '@/lib/household'
 import { notifyDataChanged } from '@/lib/events'
+import { buildBackContextQuery } from '@/lib/navigation'
 import { Camera, ScanText, AlertTriangle, Copy, Pin } from 'lucide-react'
 
 type Account = { id: string; name: string; type: string; is_fixed?: boolean; is_deduction?: boolean }
@@ -26,9 +27,8 @@ function ReceiptInputContent() {
   const searchParams = useSearchParams()
   const editId = searchParams.get('edit')
   // 取引詳細から編集に来たときの「どこから来たか」を保存後も引き継ぎ、前画面に正しく戻れるようにする
-  const fromParam = searchParams.get('from')
-  const cardParam = searchParams.get('card')
-  const fromQuery = fromParam ? `?from=${fromParam}${cardParam ? `&card=${cardParam}` : ''}` : ''
+  const contextQuery = buildBackContextQuery(searchParams)
+  const fromQuery = contextQuery ? `?${contextQuery}` : ''
   const { householdId } = useHousehold()
   const [accounts, setAccounts] = useState<Account[]>([])
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([])
