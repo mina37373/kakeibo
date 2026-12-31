@@ -19,6 +19,35 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* 文字サイズ設定（設定画面「文字の大きさ」。端末ごとに保存）
+   ルートの文字サイズを上げると、rem指定の文字・余白・ボタンがまとめて
+   大きくなる。印刷には影響させないため画面表示のみ。 */
+@media screen {
+  html[data-font-size="large"] { font-size: 118.75%; }
+  html[data-font-size="xlarge"] { font-size: 131.25%; }
+
+  /* px指定の小さい文字（下部ナビ・ボタン・ラベルなど）も段階に合わせて大きく */
+  html[data-font-size="large"] .text-\[10px\] { font-size: 12px; }
+  html[data-font-size="large"] .text-\[11px\] { font-size: 13px; }
+  html[data-font-size="large"] .text-\[13px\] { font-size: 15px; }
+  html[data-font-size="xlarge"] .text-\[10px\] { font-size: 13px; }
+  html[data-font-size="xlarge"] .text-\[11px\] { font-size: 14px; }
+  html[data-font-size="xlarge"] .text-\[13px\] { font-size: 16px; }
+
+  /* 入力欄の文字も大きく。日付欄だけは開始日・終了日の2列が
+     スマホ幅からはみ出さないよう16pxまでに抑える */
+  @media (max-width: 768px) {
+    html[data-font-size="large"] input,
+    html[data-font-size="large"] select,
+    html[data-font-size="large"] textarea { font-size: 18px !important; }
+    html[data-font-size="xlarge"] input,
+    html[data-font-size="xlarge"] select,
+    html[data-font-size="xlarge"] textarea { font-size: 19px !important; }
+    html[data-font-size="large"] input[type="date"],
+    html[data-font-size="xlarge"] input[type="date"] { font-size: 16px !important; }
+  }
+}
+
 /* カード類に共通の影・角丸のルール（主要画面で見た目をそろえる） */
 .rounded-2xl.border {
   box-shadow: 0 1px 2px rgba(60, 80, 60, 0.04), 0 6px 16px rgba(60, 80, 60, 0.05);
