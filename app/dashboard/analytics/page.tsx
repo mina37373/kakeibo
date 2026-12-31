@@ -1,7 +1,7 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { useEffect, useState, Suspense } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { useHousehold } from '@/lib/household'
 import { Page, Header } from '@/components/ui'
@@ -36,10 +36,21 @@ function buildPalette(accent: string, n: number): string[] {
 }
 
 export default function AnalyticsPage() {
+  return <Suspense><AnalyticsContent /></Suspense>
+}
+
+function AnalyticsContent() {
   const router = useRouter()
+  const searchParams = useSearchParams()
   const { householdId } = useHousehold()
   const { themeId } = useTheme()
-  const [tab, setTab] = useState<'expense' | 'income' | 'asset' | 'liability'>('expense')
+  // 明細画面から戻ってきたときに、対象月・タブ・開いていた科目を復元できるよう
+  // URLのパラメータを初期値にする（通常の遷移で戻る場合は履歴側で復元される）
+  const paramTab = searchParams.get('tab')
+  const paramMonth = searchParams.get('month')
+  const [tab, setTab] = useState<'expense' | 'income' | 'asset' | 'liability'>(
+    paramTab === 'income' || paramTab === 'asset' || paramTab === 'liability' ? paramTab : 'expense'
+  )
   const [viewSection, setViewSection] = useState<'breakdown' | 'trend'>('breakdown')
   const [trendMonths, setTrendMonths] = useState<6 | 12>(6)
   const [viewMode, setViewMode] = useState<'grouped' | 'ranked'>('grouped')
@@ -53,7 +64,11 @@ export default function AnalyticsPage() {
   const [prevIncome, setPrevIncome] = useState(0)
   const [prevExpense, setPrevExpense] = useState(0)
   const today0 = new Date()
-  const [month, setMonth] = useState(`${today0.getFullYear()}-${String(today0.getMonth() + 1).padStart(2, '0')}`)
+  const [month, setMonth] = useState(
+    paramMonth && /^\d{4}-\d{2}$/.test(paramMonth)
+      ? paramMonth
+      : `${today0.getFullYear()}-${String(today0.getMonth() + 1).padStart(2, '0')}`
+  )
   const [loading, setLoading] = useState(true)
   const [accentColor, setAccentColor] = useState('#3b82f6')
   const [costTypeByName, setCostTypeByName] = useState<Record<string, string>>({})
@@ -70,7 +85,7 @@ export default function AnalyticsPage() {
   const [monthlyIncomeStack, setMonthlyIncomeStack] = useState<StackMonth[]>([])
   const [monthlyAssetStack, setMonthlyAssetStack] = useState<StackMonth[]>([])
   const [monthlyLiabilityStack, setMonthlyLiabilityStack] = useState<StackMonth[]>([])
-  const [detailOpenName, setDetailOpenName] = useState<string | null>(null)
+  const [detailOpenName, setDetailOpenName] = useState<string | null>(searchParams.get('detail'))
   const [detailItems, setDetailItems] = useState<Record<string, { txnId: string; date: string; description: string; amount: number }[]>>({})
   const [detailLoadingName, setDetailLoadingName] = useState<string | null>(null)
 
@@ -529,12 +544,13 @@ export default function AnalyticsPage() {
     )
   }
 
-  // 科目名タップで、その場に今月の明細（取引一覧）を開閉する
-  const toggleCategoryDetail = async (cat: CategoryTotal, accountId: string) => {
-    if (detailOpenName === cat.name) { setDetailOpenName(null); return }
-    setDetailOpenName(cat.name)
-    if (detailItems[cat.name]) return
-    setDetailLoadingName(cat.name)
+  // 明細はタブ・対象月ごとに分けて保持する（月を変えたときに前の月の明細が出ないように）
+  const detailKeyFor = (name: string) => `${tab}:${month}:${name}`
+
+  const fetchCategoryDetail = async (name: string, accountId: string) => {
+    const key = detailKeyFor(name)
+    if (detailItems[key]) return
+    setDetailLoadingName(name)
     const col = tab === 'income' ? 'credit_amount' : 'debit_amount'
     const { data } = await supabase
       .from('journal_entries')
@@ -553,10 +569,25 @@ export default function AnalyticsPage() {
         if (!map[key]) { map[key] = { txnId, date: e.transactions?.date ?? '', description: e.transactions?.description ?? '', amount: 0 }; order.push(key) }
         map[key].amount += e[col] ?? 0
       })
-      setDetailItems(prev => ({ ...prev, [cat.name]: order.map(k => map[k]) }))
+      setDetailItems(prev => ({ ...prev, [key]: order.map(k => map[k]) }))
     }
     setDetailLoadingName(null)
   }
+
+  // 科目名タップで、その場に今月の明細（取引一覧）を開閉する
+  const toggleCategoryDetail = (cat: CategoryTotal, accountId: string) => {
+    if (detailOpenName === cat.name) { setDetailOpenName(null); return }
+    setDetailOpenName(cat.name)
+    fetchCategoryDetail(cat.name, accountId)
+  }
+
+  // URLパラメータで開いた状態にした場合や、月・タブを変えた場合に明細を取り直す
+  useEffect(() => {
+    if (!detailOpenName) return
+    const accountId = pickerAccounts.find(a => a.name === detailOpenName)?.id
+    if (accountId) fetchCategoryDetail(detailOpenName, accountId)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detailOpenName, tab, month, expenseAccounts, incomeAccounts, assetAccounts, liabilityAccounts])
 
   const renderCategoryRow = (cat: CategoryTotal, denom: number, denomLabel = '合計の') => {
     const diff = cat.total - cat.prevTotal
@@ -600,12 +631,12 @@ export default function AnalyticsPage() {
           <div className="rounded-xl border mt-2 overflow-hidden" style={{ borderColor: 'var(--border)' }}>
             {detailLoadingName === cat.name ? (
               <p className="text-xs text-center py-3" style={{ color: 'var(--text3)' }}>読み込み中...</p>
-            ) : (detailItems[cat.name] ?? []).length === 0 ? (
+            ) : (detailItems[detailKeyFor(cat.name)] ?? []).length === 0 ? (
               <p className="text-xs text-center py-3" style={{ color: 'var(--text3)' }}>この月の明細はありません</p>
             ) : (
               <>
-                {(detailItems[cat.name] ?? []).map(d => (
-                  <div key={d.txnId + d.date} onClick={() => router.push(`/dashboard/transactions/${d.txnId}`)}
+                {(detailItems[detailKeyFor(cat.name)] ?? []).map(d => (
+                  <div key={d.txnId + d.date} onClick={() => router.push(`/dashboard/transactions/${d.txnId}?${new URLSearchParams({ from: 'analytics', month, tab, detail: cat.name }).toString()}`)}
                     className="flex justify-between items-center px-3 py-2 border-t cursor-pointer active:opacity-70"
                     style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg2)' }}>
                     <div className="min-w-0">
@@ -616,7 +647,7 @@ export default function AnalyticsPage() {
                   </div>
                 ))}
                 {accountId && (
-                  <button onClick={() => router.push(`/dashboard/ledger?account=${accountId}&month=${month}&from=analytics`)}
+                  <button onClick={() => router.push(`/dashboard/ledger?${new URLSearchParams({ account: accountId, month, from: 'analytics', tab, detail: cat.name }).toString()}`)}
                     className="w-full text-center py-2 text-xs border-t" style={{ borderColor: 'var(--border)', color: 'var(--accent)', backgroundColor: 'var(--bg2)' }}>
                     科目別の記録で見る ›
                   </button>

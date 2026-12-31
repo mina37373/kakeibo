@@ -424,7 +424,7 @@ export default function InvestmentsPage() {
             {txns.length === 0 ? (
               <p className="text-sm text-center py-8" style={{ color: 'var(--text3)' }}>取引履歴はありません</p>
             ) : txns.map(t => (
-              <div key={t.id} onClick={() => router.push(`/dashboard/transactions/${t.id}`)}
+              <div key={t.id} onClick={() => router.push(`/dashboard/transactions/${t.id}?from=investments`)}
                 className="flex items-center gap-3 px-4 py-3 border-b last:border-b-0 cursor-pointer active:opacity-70"
                 style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
                 <div className="w-8 h-8 rounded-lg flex items-center justify-center text-xs shrink-0"
@@ -460,7 +460,7 @@ export default function InvestmentsPage() {
                 </thead>
                 <tbody>
                   {txns.map((t, i) => (
-                    <tr key={t.id} onClick={() => router.push(`/dashboard/transactions/${t.id}`)}
+                    <tr key={t.id} onClick={() => router.push(`/dashboard/transactions/${t.id}?from=investments`)}
                       className="cursor-pointer" style={{ backgroundColor: i % 2 === 1 ? 'var(--bg2)' : 'transparent' }}>
                       <td className="text-xs px-3 py-2.5 border-t" style={{ borderColor: 'var(--border)', color: 'var(--text3)' }}>{t.date}</td>
                       <td className="text-xs px-3 py-2.5 border-t border-l text-center" style={{ borderColor: 'var(--border)', color: KIND_COLOR[t.kind] }}>{KIND_LABEL[t.kind]}</td>

@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase'
 import { Page, Header } from '@/components/ui'
 import { Copy, Pencil } from 'lucide-react'
 import { notifyDataChanged } from '@/lib/events'
+import { buildBackContextQuery, goBackOrReplace, previousPathname, resetNavigationTo } from '@/lib/navigation'
 
 type Entry = { id: string; debit_amount: number; credit_amount: number; memo?: string | null; tax_included?: boolean | null; accounts: { name: string; type: string } }
 type Transaction = {
@@ -23,13 +24,30 @@ function TransactionDetailContent() {
   const searchParams = useSearchParams()
   const from = searchParams.get('from')
   const cardParam = searchParams.get('card')
+  // アプリ内の前の画面がある場合はそちらへ戻る（Header側）。backPathは
+  // 直接このURLを開いた場合などのフォールバックで、来た画面の状態も復元する
+  const analyticsParams = new URLSearchParams()
+  for (const name of ['month', 'tab', 'detail']) {
+    const value = searchParams.get(name)
+    if (value) analyticsParams.set(name, value)
+  }
+  const ledgerParams = new URLSearchParams()
+  for (const name of ['account', 'start', 'end']) {
+    const value = searchParams.get(name)
+    if (value) ledgerParams.set(name, value)
+  }
   const backPath = from === 'pl' ? '/dashboard/pl'
-    : from === 'ledger' ? '/dashboard/ledger'
+    : from === 'analytics' ? `/dashboard/analytics${analyticsParams.toString() ? `?${analyticsParams.toString()}` : ''}`
+    : from === 'ledger' ? `/dashboard/ledger${ledgerParams.toString() ? `?${ledgerParams.toString()}` : ''}`
     : from === 'balance-sheet' ? '/dashboard/balance-sheet'
+    : from === 'investments' ? '/dashboard/investments'
+    : from === 'calendar' ? '/dashboard/calendar'
+    : from === 'dashboard' ? '/dashboard'
     : from === 'credit-payment' ? `/dashboard/credit-payment${cardParam ? `?card=${cardParam}` : ''}`
     : '/dashboard/transactions'
   // 編集画面・保存後も同じ「どこから来たか」を引き継いで、保存後に前画面へ戻れるようにする
-  const fromQuery = from ? `&from=${from}${cardParam ? `&card=${cardParam}` : ''}` : ''
+  const contextQuery = buildBackContextQuery(searchParams)
+  const fromQuery = contextQuery ? `&${contextQuery}` : ''
   const [txn, setTxn] = useState<Transaction | null>(null)
   const [loading, setLoading] = useState(true)
   const [lightbox, setLightbox] = useState(false)
@@ -74,7 +92,14 @@ function TransactionDetailContent() {
       if (path) await supabase.storage.from('receipts').remove([path])
     }
     notifyDataChanged()
-    router.push('/dashboard/transactions')
+    // 削除後は来た画面へ戻る。pushすると、戻るで削除した明細に戻ってしまうため。
+    // 前の画面が編集画面のとき（保存直後など）は、そちらへ戻らず戻り先へ置き換える
+    if (previousPathname()?.startsWith('/dashboard/new')) {
+      resetNavigationTo(backPath)
+      router.replace(backPath)
+    } else {
+      goBackOrReplace(router, backPath)
+    }
   }
 
   if (loading) return <Page><p className="text-center py-12" style={{ color: 'var(--text3)' }}>読み込み中...</p></Page>

@@ -41,7 +41,7 @@ const calendarAmountFontSize = (amount: number) => {
   return 8
 }
 
-export function CalendarWidget({ defaultTab = 'withdrawal' }: { defaultTab?: 'withdrawal' | 'balance' }) {
+export function CalendarWidget({ defaultTab = 'withdrawal', detailFrom = 'dashboard' }: { defaultTab?: 'withdrawal' | 'balance'; detailFrom?: string }) {
   const router = useRouter()
   const { householdId } = useHousehold()
   const [tab, setTab] = useState<'withdrawal' | 'balance'>(defaultTab)
@@ -364,7 +364,7 @@ export function CalendarWidget({ defaultTab = 'withdrawal' }: { defaultTab?: 'wi
               <div className="flex flex-col gap-1.5 pt-1">
                 {selectedEntry.items.map(item => (
                   <button key={item.txnId + item.type} type="button"
-                    onClick={() => router.push(`/dashboard/transactions/${item.txnId}`)}
+                    onClick={() => router.push(`/dashboard/transactions/${item.txnId}?from=${detailFrom}`)}
                     className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left active:opacity-70"
                     style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)' }}>
                     <span className="text-xs truncate" style={{ color: 'var(--text)' }}>{item.description}</span>

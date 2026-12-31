@@ -59,8 +59,22 @@ export default function LedgerPage() {
   const [expandedKey, setExpandedKey] = useState<string | null>(null)
 
   // 集計・グラフの科目名から来た場合は、戻るボタンでそちらに戻れるようにする
-  const backPath = (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('from') === 'analytics')
-    ? '/dashboard/analytics' : '/dashboard'
+  // （対象月・タブ・開いていた科目も復元する。通常の遷移で戻る場合は履歴側で復元される）
+  const backPath = (() => {
+    if (typeof window === 'undefined') return '/dashboard'
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('from') !== 'analytics') return '/dashboard'
+    const analyticsParams = new URLSearchParams()
+    for (const name of ['month', 'tab', 'detail']) {
+      const value = params.get(name)
+      if (value) analyticsParams.set(name, value)
+    }
+    return `/dashboard/analytics${analyticsParams.toString() ? `?${analyticsParams.toString()}` : ''}`
+  })()
+
+  // 明細を開くときに、科目と期間を渡して戻り先を復元できるようにする
+  const detailHref = (txnId: string) =>
+    `/dashboard/transactions/${txnId}?${new URLSearchParams({ from: 'ledger', account: selectedId, start: startDate, end: endDate }).toString()}`
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -86,10 +100,12 @@ export default function LedgerPage() {
       const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
       const paramAccountId = params?.get('account')
       const paramMonth = params?.get('month')
-      if (paramMonth) {
-        setStartDate(`${paramMonth}-01`)
-        setEndDate(monthEndStr(paramMonth))
-      }
+      const paramStart = params?.get('start')
+      const paramEnd = params?.get('end')
+      if (paramStart && /^\d{4}-\d{2}-\d{2}$/.test(paramStart)) setStartDate(paramStart)
+      else if (paramMonth) setStartDate(`${paramMonth}-01`)
+      if (paramEnd && /^\d{4}-\d{2}-\d{2}$/.test(paramEnd)) setEndDate(paramEnd)
+      else if (paramMonth) setEndDate(monthEndStr(paramMonth))
       if (paramAccountId && sorted.some(a => a.id === paramAccountId)) {
         setSelectedId(paramAccountId)
         return
@@ -289,7 +305,7 @@ export default function LedgerPage() {
               return (
                 <div key={g.key} className="border-b last:border-b-0" style={{ borderColor: 'var(--border)' }}>
                   <div
-                    onClick={() => isMulti ? setExpandedKey(isOpen ? null : g.key) : router.push(`/dashboard/transactions/${g.entries[0].txnId}?from=ledger`)}
+                    onClick={() => isMulti ? setExpandedKey(isOpen ? null : g.key) : router.push(detailHref(g.entries[0].txnId))}
                     className="px-4 py-3 flex items-center justify-between gap-2 cursor-pointer active:opacity-70"
                   >
                     <div className="min-w-0">
@@ -314,7 +330,7 @@ export default function LedgerPage() {
                         const eAmount = e.debit_amount !== 0 ? e.debit_amount : e.credit_amount
                         const eIsCredit = e.credit_amount > 0 && e.debit_amount === 0
                         return (
-                          <div key={e.id} onClick={() => router.push(`/dashboard/transactions/${e.txnId}?from=ledger`)}
+                          <div key={e.id} onClick={() => router.push(detailHref(e.txnId))}
                             className="px-4 py-2 pl-6 flex items-center justify-between cursor-pointer active:opacity-70 border-t"
                             style={{ borderColor: 'var(--border)' }}>
                             <p className="text-xs truncate" style={{ color: 'var(--text3)' }}>{e.memo || '（メモなし）'}</p>
@@ -401,7 +417,7 @@ export default function LedgerPage() {
                   return (
                     <Fragment key={g.key}>
                       <tr
-                        onClick={() => isMulti ? setExpandedKey(isOpen ? null : g.key) : router.push(`/dashboard/transactions/${g.entries[0].txnId}?from=ledger`)}
+                        onClick={() => isMulti ? setExpandedKey(isOpen ? null : g.key) : router.push(detailHref(g.entries[0].txnId))}
                         className="cursor-pointer" style={{ backgroundColor: rowBg }}>
                         <td className={td()} style={{ ...tdStyle, borderLeft: 'none', color: 'var(--text3)' }}>{g.date.slice(5).replace('-', '/')}</td>
                         <td className={td()} style={{ ...tdStyle, color: 'var(--text2)' }}>{g.counterpart || '（複数）'}</td>
@@ -420,7 +436,7 @@ export default function LedgerPage() {
                         </td>
                       </tr>
                       {isMulti && isOpen && g.entries.map(e => (
-                        <tr key={e.id} onClick={() => router.push(`/dashboard/transactions/${e.txnId}?from=ledger`)}
+                        <tr key={e.id} onClick={() => router.push(detailHref(e.txnId))}
                           className="cursor-pointer" style={{ backgroundColor: 'var(--bg3)' }}>
                           <td className={td()} style={{ ...tdStyle, borderLeft: 'none' }} />
                           <td className={td()} style={{ ...tdStyle, color: 'var(--text3)' }}>{e.counterpart || ''}</td>

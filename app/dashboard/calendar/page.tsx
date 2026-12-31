@@ -25,7 +25,7 @@ export default function CalendarPage() {
         <p className="text-xs mb-2 px-1" style={{ color: 'var(--text3)' }}>
           クレカの金額は、その引き落とし日の対象期間の利用分の目安です。未払いの正確な金額は「クレカ引き落とし」で確認してください。
         </p>
-        <CalendarWidget defaultTab="withdrawal" />
+        <CalendarWidget defaultTab="withdrawal" detailFrom="calendar" />
       </main>
     </Page>
   )
