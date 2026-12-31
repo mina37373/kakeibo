@@ -581,7 +581,7 @@ export default function SettingsPage() {
                   style={{ borderTop: i > 0 ? '1px solid var(--border)' : 'none' }}
                 >
                   <Icon size={18} className="shrink-0" style={{ color: 'var(--text2)' }} strokeWidth={2} />
-                  <span className="flex-1 text-left text-sm font-medium" style={{ color: 'var(--text)' }}>{item.label}</span>
+                  <span className="flex-1 min-w-0 text-left text-sm font-medium break-words" style={{ color: 'var(--text)' }}>{item.label}</span>
                   <span className="text-sm" style={{ color: 'var(--text3)' }}>›</span>
                 </button>
               )
@@ -603,7 +603,7 @@ export default function SettingsPage() {
             <button
               key={t.id}
               onClick={() => setTab(t.id)}
-              className="flex-1 py-3 text-xs font-medium transition-colors"
+              className="flex-1 min-w-0 px-1 py-3 text-xs font-medium transition-colors"
               style={{ color: tab === t.id ? 'var(--accent)' : 'var(--text3)', borderBottom: tab === t.id ? '2px solid var(--accent)' : '2px solid transparent' }}
             >
               {t.label}
@@ -632,17 +632,17 @@ export default function SettingsPage() {
                   onChange={e => setNewAccountName(e.target.value)}
                   onKeyDown={e => e.key === 'Enter' && addAccount()}
                   placeholder="食費、給与..."
-                  className="flex-1 rounded-xl border px-3 py-2 text-sm outline-none placeholder:opacity-40"
+                  className="flex-1 min-w-0 rounded-xl border px-3 py-2 text-sm outline-none placeholder:opacity-40"
                   style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: 'var(--text)' }}
                 />
-                <Btn onClick={addAccount}>追加</Btn>
+                <Btn onClick={addAccount} className="shrink-0 whitespace-nowrap">追加</Btn>
               </div>
               {newAccountType === 'expense' && (
                 <>
                   <div className="flex gap-2 mt-2">
                     {(['固定費', '生活費', '特別費'] as const).map(ct => (
                       <button key={ct} type="button" onClick={() => setNewAccountCostType(ct)}
-                        className="flex-1 rounded-lg border py-1.5 text-xs font-medium"
+                        className="flex-1 min-w-0 rounded-lg border px-1 py-1.5 text-xs font-medium"
                         style={{ backgroundColor: newAccountCostType === ct ? 'var(--accent)' : 'var(--bg3)', color: newAccountCostType === ct ? '#fff' : 'var(--text2)', borderColor: 'var(--border)' }}>
                         {ct}
                       </button>
@@ -659,7 +659,7 @@ export default function SettingsPage() {
                 <div className="flex gap-2 mt-2">
                   {(['定期収入', '臨時収入'] as const).map(it => (
                     <button key={it} type="button" onClick={() => setNewAccountIncomeType(it)}
-                      className="flex-1 rounded-lg border py-1.5 text-xs font-medium"
+                      className="flex-1 min-w-0 rounded-lg border px-1 py-1.5 text-xs font-medium"
                       style={{ backgroundColor: newAccountIncomeType === it ? 'var(--accent)' : 'var(--bg3)', color: newAccountIncomeType === it ? '#fff' : 'var(--text2)', borderColor: 'var(--border)' }}>
                       {it}
                     </button>
@@ -696,17 +696,17 @@ export default function SettingsPage() {
                                     if (e.key === 'Enter') saveAccountName(acc.id)
                                     if (e.key === 'Escape') setEditingAccountId(null)
                                   }}
-                                  className="text-sm flex-1 rounded-md border px-1.5 py-0.5 outline-none"
+                                  className="text-sm flex-1 min-w-0 rounded-md border px-1.5 py-0.5 outline-none"
                                   style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--accent)', color: 'var(--text)' }}
                                 />
                               ) : (
                                 <span onClick={() => startEditAccountName(acc)}
-                                  className="text-sm flex-1 cursor-pointer" style={{ color: 'var(--text)' }}>{acc.name}</span>
+                                  className="text-sm flex-1 min-w-0 break-words cursor-pointer" style={{ color: 'var(--text)' }}>{acc.name}</span>
                               )}
-                              <button onClick={() => togglePin(acc.id)} className="px-1" title="ピン留め" style={{ color: pinnedIds.includes(acc.id) ? 'var(--accent)' : 'var(--text3)' }}>
+                              <button onClick={() => togglePin(acc.id)} className="px-1 shrink-0" title="ピン留め" style={{ color: pinnedIds.includes(acc.id) ? 'var(--accent)' : 'var(--text3)' }}>
                                 {pinnedIds.includes(acc.id) ? <Pin size={15} fill="currentColor" /> : <PinOff size={15} />}
                               </button>
-                              <button onClick={() => deleteAccount(acc.id)} className="text-xs opacity-40 hover:opacity-100" style={{ color: 'var(--text3)' }}>削除</button>
+                              <button onClick={() => deleteAccount(acc.id)} className="text-xs opacity-40 hover:opacity-100 shrink-0 whitespace-nowrap" style={{ color: 'var(--text3)' }}>削除</button>
                             </div>
                             <div className="flex items-center gap-1.5 flex-wrap">
                               {moveButtons(acc, 'expense', accIdx, expenseAccounts.length)}
@@ -767,17 +767,17 @@ export default function SettingsPage() {
                                     if (e.key === 'Enter') saveAccountName(acc.id)
                                     if (e.key === 'Escape') setEditingAccountId(null)
                                   }}
-                                  className="text-sm flex-1 rounded-md border px-1.5 py-0.5 outline-none"
+                                  className="text-sm flex-1 min-w-0 rounded-md border px-1.5 py-0.5 outline-none"
                                   style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--accent)', color: 'var(--text)' }}
                                 />
                               ) : (
                                 <span onClick={() => startEditAccountName(acc)}
-                                  className="text-sm flex-1 cursor-pointer" style={{ color: 'var(--text)' }}>{acc.name}</span>
+                                  className="text-sm flex-1 min-w-0 break-words cursor-pointer" style={{ color: 'var(--text)' }}>{acc.name}</span>
                               )}
-                              <button onClick={() => togglePin(acc.id)} className="px-1" title="ピン留め" style={{ color: pinnedIds.includes(acc.id) ? 'var(--accent)' : 'var(--text3)' }}>
+                              <button onClick={() => togglePin(acc.id)} className="px-1 shrink-0" title="ピン留め" style={{ color: pinnedIds.includes(acc.id) ? 'var(--accent)' : 'var(--text3)' }}>
                                 {pinnedIds.includes(acc.id) ? <Pin size={15} fill="currentColor" /> : <PinOff size={15} />}
                               </button>
-                              <button onClick={() => deleteAccount(acc.id)} className="text-xs opacity-40 hover:opacity-100" style={{ color: 'var(--text3)' }}>削除</button>
+                              <button onClick={() => deleteAccount(acc.id)} className="text-xs opacity-40 hover:opacity-100 shrink-0 whitespace-nowrap" style={{ color: 'var(--text3)' }}>削除</button>
                             </div>
                             <div className="flex items-center gap-1.5 flex-wrap">
                               {moveButtons(acc, 'income', accIdx, incomeAccounts.length)}
@@ -835,29 +835,29 @@ export default function SettingsPage() {
                     onChange={e => setNewPmName(e.target.value)}
                     onKeyDown={e => e.key === 'Enter' && addPaymentMethod()}
                     placeholder="現金、PayPay、楽天カード..."
-                    className="flex-1 rounded-xl border px-3 py-2 text-sm outline-none placeholder:opacity-40"
+                    className="flex-1 min-w-0 rounded-xl border px-3 py-2 text-sm outline-none placeholder:opacity-40"
                     style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: 'var(--text)' }}
                   />
-                  <Btn onClick={addPaymentMethod}>追加</Btn>
+                  <Btn onClick={addPaymentMethod} className="shrink-0 whitespace-nowrap">追加</Btn>
                 </div>
                 {pmError && <p className="text-xs" style={{ color: '#f87171' }}>{pmError}</p>}
                 {newPmKind === 'credit_card' && (
                   <div className="flex flex-col gap-2 mt-1">
                     <div className="flex gap-2">
-                      <div className="flex-1">
+                      <div className="flex-1 min-w-0">
                         <label className="block text-xs mb-1" style={{ color: 'var(--text3)' }}>締め日</label>
                         <div className="flex items-center gap-1">
                           <input type="number" value={newClosingDay} onChange={e => setNewClosingDay(e.target.value)} min="1" max="31"
-                            className="w-full rounded-xl border px-3 py-2 text-sm outline-none"
+                            className="w-full min-w-0 rounded-xl border px-3 py-2 text-sm outline-none"
                             style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: 'var(--text)' }} />
                           <span className="text-xs shrink-0" style={{ color: 'var(--text3)' }}>日</span>
                         </div>
                       </div>
-                      <div className="flex-1">
+                      <div className="flex-1 min-w-0">
                         <label className="block text-xs mb-1" style={{ color: 'var(--text3)' }}>引き落とし日</label>
                         <div className="flex items-center gap-1">
                           <input type="number" value={newPaymentDay} onChange={e => setNewPaymentDay(e.target.value)} min="1" max="31"
-                            className="w-full rounded-xl border px-3 py-2 text-sm outline-none"
+                            className="w-full min-w-0 rounded-xl border px-3 py-2 text-sm outline-none"
                             style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: 'var(--text)' }} />
                           <span className="text-xs shrink-0" style={{ color: 'var(--text3)' }}>日</span>
                         </div>
@@ -866,7 +866,7 @@ export default function SettingsPage() {
                     <div>
                       <label className="block text-xs mb-1" style={{ color: 'var(--text3)' }}>引き落とし口座（省略可）</label>
                       <select value={newDebitPmId} onChange={e => setNewDebitPmId(e.target.value)}
-                        className="w-full rounded-xl border px-3 py-2 text-sm outline-none"
+                        className="w-full min-w-0 rounded-xl border px-3 py-2 text-sm outline-none"
                         style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: 'var(--text)' }}>
                         <option value="">未設定</option>
                         {paymentMethods.filter(p => ['bank', 'cash', 'emoney', 'other'].includes(p.kind)).map(p => (
@@ -985,13 +985,13 @@ export default function SettingsPage() {
                   {assetAccounts.map(acc => (
                     <div key={acc.id} className="rounded-xl border px-4 py-3 flex items-center gap-3"
                       style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
-                      <span className="text-sm flex-1" style={{ color: 'var(--text)' }}>{acc.name}</span>
+                      <span className="text-sm flex-1 min-w-0 break-words" style={{ color: 'var(--text)' }}>{acc.name}</span>
                       <div className="flex items-center gap-1">
                         <span className="text-sm" style={{ color: 'var(--text3)' }}>¥</span>
                         <input type="number" value={openingBalances[acc.id] ?? ''}
                           onChange={e => setOpeningBalances(prev => ({ ...prev, [acc.id]: e.target.value }))}
                           placeholder="0"
-                          className="w-32 rounded-xl border px-3 py-2 text-sm outline-none text-right"
+                          className="w-32 max-w-[42vw] min-w-0 rounded-xl border px-3 py-2 text-sm outline-none text-right"
                           style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: 'var(--text)' }} />
                       </div>
                     </div>
@@ -1008,13 +1008,13 @@ export default function SettingsPage() {
                   {liabilityAccounts.map(acc => (
                     <div key={acc.id} className="rounded-xl border px-4 py-3 flex items-center gap-3"
                       style={{ backgroundColor: 'var(--bg2)', borderColor: 'var(--border)' }}>
-                      <span className="text-sm flex-1" style={{ color: 'var(--text)' }}>{acc.name}</span>
+                      <span className="text-sm flex-1 min-w-0 break-words" style={{ color: 'var(--text)' }}>{acc.name}</span>
                       <div className="flex items-center gap-1">
                         <span className="text-sm" style={{ color: '#f87171' }}>¥</span>
                         <input type="number" value={openingBalances[acc.id] ?? ''}
                           onChange={e => setOpeningBalances(prev => ({ ...prev, [acc.id]: e.target.value }))}
                           placeholder="0"
-                          className="w-32 rounded-xl border px-3 py-2 text-sm outline-none text-right"
+                          className="w-32 max-w-[42vw] min-w-0 rounded-xl border px-3 py-2 text-sm outline-none text-right"
                           style={{ backgroundColor: 'var(--bg3)', borderColor: 'var(--border)', color: '#f87171' }} />
                       </div>
                     </div>
@@ -1195,9 +1195,9 @@ export default function SettingsPage() {
             <div className="mt-4 flex flex-col gap-2">
               {apiKeys.map(k => (
                 <div key={k.id} className="flex items-center gap-2 text-xs" style={{ color: 'var(--text2)' }}>
-                  <span className="flex-1">{k.label}（{new Date(k.created_at).toLocaleDateString('ja-JP')}発行）{k.revoked_at ? '・失効済み' : ''}</span>
+                  <span className="flex-1 min-w-0 break-words">{k.label}（{new Date(k.created_at).toLocaleDateString('ja-JP')}発行）{k.revoked_at ? '・失効済み' : ''}</span>
                   {!k.revoked_at && (
-                    <button style={{ color: '#ef4444' }} onClick={() => revokeApiKey(k.id)}>失効する</button>
+                    <button className="shrink-0 whitespace-nowrap" style={{ color: '#ef4444' }} onClick={() => revokeApiKey(k.id)}>失効する</button>
                   )}
                 </div>
               ))}
