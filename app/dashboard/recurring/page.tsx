@@ -7,10 +7,10 @@ import { Page, Header } from '@/components/ui'
 import { useHousehold } from '@/lib/household'
 import { notifyDataChanged } from '@/lib/events'
 import {
-  DndContext, closestCenter, PointerSensor, TouchSensor, useSensor, useSensors,
+  DndContext, closestCenter, PointerSensor, useSensor, useSensors,
   type DragEndEvent,
 } from '@dnd-kit/core'
-import { SortableContext, verticalListSortingStrategy, useSortable, arrayMove } from '@dnd-kit/sortable'
+import { SortableContext, rectSortingStrategy, useSortable, arrayMove } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { Banknote, ArrowLeftRight, PencilLine, Pencil } from 'lucide-react'
 
@@ -66,7 +66,6 @@ export default function RecurringPage() {
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 5 } }),
   )
 
   const loadOrder = () => {
@@ -498,7 +497,7 @@ export default function RecurringPage() {
               </p>
             </div>
             <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={e => handleDragEnd(e, fixed)}>
-              <SortableContext items={fixed.map(r => r.id)} strategy={verticalListSortingStrategy}>
+              <SortableContext items={fixed.map(r => r.id)} strategy={rectSortingStrategy}>
                 <div className="flex flex-col gap-3 md:grid md:grid-cols-2 md:items-start">
                   {fixed.map(rec => (
                     <SortableCard key={rec.id} id={rec.id}>
@@ -535,7 +534,7 @@ export default function RecurringPage() {
           <div>
             <p className="text-xs font-semibold mb-2 px-1 flex items-center gap-1.5" style={{ color: 'var(--text2)' }}><PencilLine size={14} />都度入力</p>
             <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={e => handleDragEnd(e, variable)}>
-              <SortableContext items={variable.map(r => r.id)} strategy={verticalListSortingStrategy}>
+              <SortableContext items={variable.map(r => r.id)} strategy={rectSortingStrategy}>
                 <div className="flex flex-col gap-3 md:grid md:grid-cols-2 md:items-start">
                   {variable.map(rec => (
                     <SortableCard key={rec.id} id={rec.id}>
@@ -579,7 +578,7 @@ export default function RecurringPage() {
           <div>
             <p className="text-xs font-semibold mb-2 px-1" style={{ color: 'var(--text2)' }}>↔️ 振替</p>
             <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={e => handleDragEnd(e, transfers)}>
-              <SortableContext items={transfers.map(r => r.id)} strategy={verticalListSortingStrategy}>
+              <SortableContext items={transfers.map(r => r.id)} strategy={rectSortingStrategy}>
                 <div className="flex flex-col gap-3 md:grid md:grid-cols-2 md:items-start">
                   {transfers.map(rec => (
                     <SortableCard key={rec.id} id={rec.id}>
