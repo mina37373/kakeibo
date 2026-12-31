@@ -290,9 +290,20 @@ export async function authorizeShiro(
     .eq('key_hash', hashApiKey(provided))
     .maybeSingle()
   if (!error && keyRow && !keyRow.revoked_at) {
+    // 画面（lib/household.tsx）は一番古い世帯を採用する。合言葉の発行先が
+    // ずれていても、同じ世帯を見るよう一番古い所属世帯に寄せる。
+    const { data: memberRows } = await supabase
+      .from('household_members')
+      .select('household_id')
+      .eq('user_id', keyRow.user_id as string)
+      .order('joined_at', { ascending: true })
+      .limit(1)
+    const householdId =
+      (memberRows?.[0]?.household_id as string | undefined) ??
+      (keyRow.household_id as string)
     return {
       supabase,
-      householdId: keyRow.household_id as string,
+      householdId,
       userId: keyRow.user_id as string,
     }
   }
@@ -316,12 +327,21 @@ export async function fetchMaster<T>(
   table: 'accounts' | 'payment_methods',
   householdId: string,
 ): Promise<{ data: T[] | null; error: SupabaseErrorLike | null }> {
-  const { data, error } = await supabase.from(table).select('*')
-  if (error) return { data: null, error }
-  const rows = (data ?? []) as Row[]
-
-  // 自分の世帯の行だけ。0件でも他世帯のマスタは返さない。
-  const target = rows.filter((r) => str(r, 'household_id') === householdId)
+  // 世帯で絞ってから取得する。全世帯分を取ってJSで絞ると、PostgRESTの
+  // 既定上限（1000行）で新しい世帯の科目が切り捨てられて見えなくなる。
+  const target: Row[] = []
+  const pageSize = 1000
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await supabase
+      .from(table)
+      .select('*')
+      .eq('household_id', householdId)
+      .range(from, from + pageSize - 1)
+    if (error) return { data: null, error }
+    const page = (data ?? []) as Row[]
+    target.push(...page)
+    if (page.length < pageSize) break
+  }
 
   const sorted = [...target].sort((a, b) => {
     const ao = typeof a.display_order === 'number' ? a.display_order : null

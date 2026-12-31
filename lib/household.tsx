@@ -1,6 +1,6 @@
 'use client'
 
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 
 type HouseholdContextType = {
@@ -23,16 +23,21 @@ export function HouseholdProvider({ children }: { children: React.ReactNode }) {
   const [inviteCode, setInviteCode] = useState<string | null>(null)
   const [members, setMembers] = useState<{ user_id: string; role: string; joined_at: string }[]>([])
   const [loading, setLoading] = useState(true)
+  const initForRef = useRef<string | null>(null)
 
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (session?.user) initHousehold(session.user.id)
-      else { setHouseholdId(null); setInviteCode(null); setLoading(false) }
+      else { initForRef.current = null; setHouseholdId(null); setInviteCode(null); setLoading(false) }
     })
     return () => subscription.unsubscribe()
   }, [])
 
   const initHousehold = async (userId: string) => {
+    // onAuthStateChange は複数回発火する。同時に走ると世帯が複数作られ、
+    // 科目と合言葉の世帯がずれるため、同じユーザーは1回だけ初期化する。
+    if (initForRef.current === userId) return
+    initForRef.current = userId
     setLoading(true)
     // すでに世帯に所属しているか確認（同じユーザーが複数の世帯に紐づいている場合は
     // 一番古い（最初に参加した）世帯を採用する。.single()だと複数行で必ずエラーになり、

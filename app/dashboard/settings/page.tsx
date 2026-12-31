@@ -8,11 +8,11 @@ import { Page, Header, Card, Btn, Input, Select } from '@/components/ui'
 import { useHousehold } from '@/lib/household'
 import { notifyDataChanged } from '@/lib/events'
 import {
-  DndContext, closestCenter, PointerSensor, TouchSensor, useSensor, useSensors,
+  DndContext, closestCenter, PointerSensor, useSensor, useSensors,
   type DragEndEvent,
 } from '@dnd-kit/core'
 import {
-  SortableContext, verticalListSortingStrategy, useSortable, arrayMove,
+  SortableContext, rectSortingStrategy, useSortable, arrayMove,
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import {
@@ -37,7 +37,7 @@ function SortableItem({ id, children }: { id: string; children: (handle: React.R
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id })
   const style = { transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.5 : 1, zIndex: isDragging ? 10 : undefined }
   const handle = (
-    <span {...attributes} {...listeners} className="cursor-grab active:cursor-grabbing px-1 touch-none select-none"
+    <span {...attributes} {...listeners} className="cursor-grab active:cursor-grabbing px-2 py-2 -my-1 touch-none select-none shrink-0"
       style={{ color: 'var(--text3)', fontSize: 16, lineHeight: 1 }}>≡</span>
   )
   return <div ref={setNodeRef} style={style}>{children(handle)}</div>
@@ -107,7 +107,7 @@ export default function SettingsPage() {
   }, [router])
 
   const fetchData = async () => {
-    const { data: accs } = await supabase.from('accounts').select('*').order('display_order')
+    const { data: accs } = await supabase.from('accounts').select('*').order('display_order').order('created_at')
     if (accs) setAccounts(accs)
     const { data: pms } = await supabase.from('payment_methods').select('*').order('created_at')
     if (pms) {
@@ -332,7 +332,6 @@ export default function SettingsPage() {
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 5 } }),
   )
 
   const handleAccountDragEnd = async (event: DragEndEvent, type: string) => {
@@ -342,15 +341,23 @@ export default function SettingsPage() {
     const oldIdx = list.findIndex(a => a.id === active.id)
     const newIdx = list.findIndex(a => a.id === over.id)
     const reordered = arrayMove(list, oldIdx, newIdx)
+    // 区分ごとに帯を分ける（支出と収入で同じ display_order になると
+    // 再読み込み時の並びが不定になるため）
+    const base = type === 'income' ? 1000 : 0
+    const previous = accounts
     // optimistic update
     setAccounts(prev => {
       const others = prev.filter(a => a.type !== type)
-      return [...others, ...reordered.map((a, i) => ({ ...a, display_order: i }))]
+      return [...others, ...reordered.map((a, i) => ({ ...a, display_order: base + i }))]
     })
-    // DB更新
-    await Promise.all(reordered.map((a, i) =>
-      supabase.from('accounts').update({ display_order: i }).eq('id', a.id)
+    // DB更新。失敗したら元に戻して知らせる（黙って戻ると「変わらない」に見える）
+    const results = await Promise.all(reordered.map((a, i) =>
+      supabase.from('accounts').update({ display_order: base + i }).eq('id', a.id)
     ))
+    if (results.some(r => r.error)) {
+      setAccounts(previous)
+      alert('並び順を保存できませんでした。通信状態を確認して、もう一度お試しください。')
+    }
   }
 
   const handlePmDragEnd = (event: DragEndEvent, kind: string) => {
@@ -533,7 +540,7 @@ export default function SettingsPage() {
                 <p className="text-sm text-center py-4" style={{ color: 'var(--text3)' }}>まだありません</p>
               ) : (
                 <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={e => handleAccountDragEnd(e, 'expense')}>
-                  <SortableContext items={expenseAccounts.map(a => a.id)} strategy={verticalListSortingStrategy}>
+                  <SortableContext items={expenseAccounts.map(a => a.id)} strategy={rectSortingStrategy}>
                     <div className="flex flex-col gap-1.5 md:grid md:grid-cols-2 md:items-start">
                       {expenseAccounts.map(acc => (
                         <SortableItem key={acc.id} id={acc.id}>
@@ -603,7 +610,7 @@ export default function SettingsPage() {
                 <p className="text-sm text-center py-4" style={{ color: 'var(--text3)' }}>まだありません</p>
               ) : (
                 <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={e => handleAccountDragEnd(e, 'income')}>
-                  <SortableContext items={incomeAccounts.map(a => a.id)} strategy={verticalListSortingStrategy}>
+                  <SortableContext items={incomeAccounts.map(a => a.id)} strategy={rectSortingStrategy}>
                     <div className="flex flex-col gap-1.5 md:grid md:grid-cols-2 md:items-start">
                       {incomeAccounts.map(acc => (
                         <SortableItem key={acc.id} id={acc.id}>
@@ -743,7 +750,7 @@ export default function SettingsPage() {
                     {(() => { const KindIcon = KIND_ICONS[kind]; return <KindIcon size={14} /> })()} {KIND_LABELS[kind]}
                   </p>
                   <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={e => handlePmDragEnd(e, kind)}>
-                    <SortableContext items={items.map(p => p.id)} strategy={verticalListSortingStrategy}>
+                    <SortableContext items={items.map(p => p.id)} strategy={rectSortingStrategy}>
                       <div className="flex flex-col gap-1.5 md:grid md:grid-cols-2 md:items-start">
                         {items.map(pm => {
                           const linkedPm = pm.kind === 'credit_card' && pm.debit_pm_id

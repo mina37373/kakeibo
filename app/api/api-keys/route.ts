@@ -22,6 +22,7 @@ async function currentUser(req: NextRequest) {
     .from('household_members')
     .select('household_id')
     .eq('user_id', data.user.id)
+    .order('joined_at', { ascending: true })
     .limit(1)
     .maybeSingle()
   if (!member) {
